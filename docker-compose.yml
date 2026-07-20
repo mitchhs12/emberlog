@@ -1,0 +1,29 @@
+services:
+  emberlog:
+    build:
+      context: .
+    image: emberlog:local
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${EMBERLOG_PORT:-3100}:3100"
+    environment:
+      EMBERLOG_BIND: 0.0.0.0:3100
+      EMBERLOG_DATA_DIR: /var/lib/emberlog
+      EMBERLOG_PARTITIONS: "${EMBERLOG_PARTITIONS:-4}"
+      EMBERLOG_SEGMENT_BYTES: "${EMBERLOG_SEGMENT_BYTES:-16777216}"
+      EMBERLOG_QUEUE_CAPACITY: "${EMBERLOG_QUEUE_CAPACITY:-128}"
+      EMBERLOG_BATCH_RECORDS: "${EMBERLOG_BATCH_RECORDS:-512}"
+      EMBERLOG_BATCH_DELAY_MS: "${EMBERLOG_BATCH_DELAY_MS:-2}"
+      RUST_LOG: "${RUST_LOG:-emberlog=info,tower_http=info}"
+    volumes:
+      - emberlog-data:/var/lib/emberlog
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 15s
+
+volumes:
+  emberlog-data:

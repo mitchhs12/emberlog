@@ -1,0 +1,44 @@
+[package]
+name = "emberlog"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "A crash-safe, partitioned log broker with a Loki-compatible API"
+license = "MIT"
+keywords = ["logging", "wal", "loki", "observability", "rust"]
+categories = ["database", "development-tools::debugging"]
+
+[dependencies]
+anyhow = "1.0.104"
+async-stream = "0.3.6"
+axum = "0.8.9"
+clap = { version = "4.6.2", features = ["derive", "env"] }
+crc32fast = "1.5.0"
+futures-util = "0.3.33"
+prometheus = "0.14.0"
+reqwest = { version = "0.13.4", default-features = false, features = ["json", "query", "rustls", "stream"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.150"
+thiserror = "2.0.19"
+tokio = { version = "1.53.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower-http = { version = "0.7.0", features = ["trace"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tower = { version = "0.5.3", features = ["util"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"

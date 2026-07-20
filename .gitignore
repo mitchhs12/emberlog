@@ -1,0 +1,30 @@
+# Rust build and coverage artifacts
+/target/
+/coverage/
+*.profraw
+**/*.rs.bk
+
+# Runtime state
+/data/
+*.log
+
+# Local environment and credential files
+.env
+.env.*
+!.env.example
+.envrc
+.direnv/
+.netrc
+/.cargo/credentials
+/.cargo/credentials.toml
+/secrets/
+/credentials/
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Editor and OS metadata
+.DS_Store
+.idea/
+.vscode/
