@@ -61,8 +61,8 @@ def host_info():
     return info
 
 
-def listen_address(server, log):
-    deadline = time.monotonic() + 15
+def listen_address(server, log, timeout=15):
+    deadline = time.monotonic() + timeout
     while server.poll() is None and time.monotonic() < deadline:
         for line in log.read_text().splitlines():
             if line.startswith("{") and line.endswith("}"):
@@ -91,7 +91,7 @@ def offsets(address):
 
 
 @contextmanager
-def server(binary, data_dir=None, *options):
+def server(binary, data_dir=None, *options, startup_timeout=15):
     """Run an isolated loopback server and reap only that process on exit."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("EMBERLOG_")}
     env.update(RUST_LOG="emberlog=info", NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
@@ -103,7 +103,7 @@ def server(binary, data_dir=None, *options):
         with log.open("wb") as output:
             process = subprocess.Popen(serve, stdout=output, stderr=subprocess.STDOUT, env=env)
         try:
-            yield listen_address(process, log), env
+            yield listen_address(process, log, startup_timeout), env
         finally:
             if process.poll() is None:
                 process.terminate()

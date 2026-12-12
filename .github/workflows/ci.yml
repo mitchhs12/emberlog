@@ -62,9 +62,22 @@ jobs:
           import json
           with open("results.json") as report:
               small, large = json.load(report)["trials"]
-          assert small["unrestricted"]["frames_scanned"] == small["history"]
-          assert large["unrestricted"]["frames_scanned"] <= large["history"] * 0.2
+          # One partial block plus at most one 128-frame block per partition.
+          for row in (small, large):
+              assert row["unrestricted"]["frames_scanned"] <= 4 * (128 + 9)
           assert large["mixed"]["segments_skipped"] > 0
+          PY
+
+      - name: Exercise indexed time ranges and equality selectors
+        run: |
+          python3 scripts/benchmark_scale.py --history 100000 --reads 2 --trials 1 --requests 400 > results.json
+          python3 - <<'PY'
+          import json
+          with open("results.json") as report:
+              queries = json.load(report)["runs"][0]["queries"]
+          assert queries["absent"]["frames_scanned"] == 0
+          assert queries["service"]["frames_scanned"] <= 512
+          assert queries["window"]["frames_scanned"] <= 4 * 256
           PY
 
       - name: Build container image

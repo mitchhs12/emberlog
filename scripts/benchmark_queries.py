@@ -51,9 +51,9 @@ def build(work, revisions):
     return builds
 
 
-def seed(binary, directory, count):
+def seed(binary, directory, count, server_args=SERVER_ARGS):
     # Serialize fixed timestamp batches so the segment boundaries are reproducible.
-    with server(binary, directory, *SERVER_ARGS) as (address, _):
+    with server(binary, directory, *server_args) as (address, _):
         with closing(http.client.HTTPConnection(address, timeout=30)) as conn:
             for first in range(0, count, 1000):
                 records = [
@@ -149,6 +149,28 @@ def mixed_reads(conn, address, before, requests, process, deadline):
     return summarize(times, start, end)
 
 
+def append_window(binary, address, env, conn, before, requests, mode):
+    result = {}
+    command = load_command(binary, address, 1, requests)
+    deadline = time.monotonic() + 180
+    with subprocess.Popen(command, stdout=subprocess.PIPE, env=env) as process:
+        try:
+            if mode == "mixed":
+                result = mixed_reads(conn, address, before, requests, process, deadline)
+            report = json.loads(process.communicate(timeout=deadline - time.monotonic())[0])
+        finally:
+            if process.poll() is None:
+                process.kill()
+    delta = [b - a for a, b in zip(before, offsets(address))]
+    if (process.returncode or report["requests"] != requests
+            or report["records"] != requests or sum(delta) != requests
+            or min(delta) <= 0):
+        raise RuntimeError("unconfirmed appends or inconsistent offset growth")
+    result.update(append_p99_ms=report["request_latency_ms"]["p99"],
+                  records_per_second=report["records_per_second"], partition_growth=delta)
+    return result
+
+
 def trial(binary, seed_dir, before, args):
     result = {}
     for mode in ("mixed", "write_only"):
@@ -160,25 +182,8 @@ def trial(binary, seed_dir, before, args):
                     raise RuntimeError("recovered offsets differ from the seed")
                 if mode == "mixed":
                     result.update(frozen(conn, sum(before), args.reads))
-                command = load_command(binary, address, 1, args.requests)
-                deadline = time.monotonic() + 180
-                with subprocess.Popen(command, stdout=subprocess.PIPE, env=env) as process:
-                    try:
-                        if mode == "mixed":
-                            result["mixed"] = mixed_reads(
-                                conn, address, before, args.requests, process, deadline)
-                        report = json.loads(process.communicate(timeout=deadline - time.monotonic())[0])
-                    finally:
-                        if process.poll() is None:
-                            process.kill()
-                delta = [b - a for a, b in zip(before, offsets(address))]
-                if (process.returncode or report["requests"] != args.requests
-                        or report["records"] != args.requests or sum(delta) != args.requests
-                        or min(delta) <= 0):
-                    raise RuntimeError("unconfirmed appends or inconsistent offset growth")
-                result.setdefault(mode, {}).update(
-                    append_p99_ms=report["request_latency_ms"]["p99"],
-                    records_per_second=report["records_per_second"], partition_growth=delta)
+                result[mode] = append_window(
+                    binary, address, env, conn, before, args.requests, mode)
     return result
 
 
