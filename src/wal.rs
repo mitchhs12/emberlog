@@ -19,6 +19,7 @@ use crate::{
 
 const FRAME_MAGIC: [u8; 4] = *b"EMBR";
 const FRAME_HEADER_LEN: usize = 16;
+const GROUP_BUFFER_BYTES: usize = 64 * 1024;
 const FRAME_FLAGS: u16 = 0;
 const MAX_FRAME_PAYLOAD: usize = 512 * 1024;
 const SEGMENT_PREFIX: &str = "segment-";
@@ -145,6 +146,7 @@ pub struct WalWriter {
     partition_dir: PathBuf,
     segment_max_bytes: u64,
     active_file: File,
+    group_buffer: Vec<u8>,
     view: PublishedWal,
 }
 
@@ -182,6 +184,7 @@ impl WalWriter {
                 partition_dir,
                 segment_max_bytes,
                 active_file,
+                group_buffer: Vec::new(),
                 view: PublishedWal {
                     partition,
                     next_offset,
@@ -210,6 +213,32 @@ impl WalWriter {
         pending: PendingRecord,
         ingested_at_ns: i64,
     ) -> Result<(StoredRecord, usize), WalError> {
+        self.write_record(pending, ingested_at_ns, false)
+    }
+
+    /// The partition writer is the only caller. It must flush before sync
+    /// and discard the writer on any failure, without publishing its view.
+    pub(crate) fn stage(
+        &mut self,
+        pending: PendingRecord,
+    ) -> Result<(StoredRecord, usize), WalError> {
+        self.write_record(pending, now_ns(), true)
+    }
+
+    pub(crate) fn flush_group(&mut self) -> Result<(), WalError> {
+        if !self.group_buffer.is_empty() {
+            self.active_file.write_all(&self.group_buffer)?;
+            self.group_buffer.clear();
+        }
+        Ok(())
+    }
+
+    fn write_record(
+        &mut self,
+        pending: PendingRecord,
+        ingested_at_ns: i64,
+        buffered: bool,
+    ) -> Result<(StoredRecord, usize), WalError> {
         let record = StoredRecord {
             version: RECORD_VERSION,
             partition: self.view.partition,
@@ -227,7 +256,14 @@ impl WalWriter {
             self.rotate()?;
         }
 
-        self.active_file.write_all(&frame)?;
+        if !buffered || self.group_buffer.len() + frame.len() > GROUP_BUFFER_BYTES {
+            self.flush_group()?;
+        }
+        if buffered && frame.len() <= GROUP_BUFFER_BYTES {
+            self.group_buffer.extend_from_slice(&frame);
+        } else {
+            self.active_file.write_all(&frame)?;
+        }
         Arc::make_mut(&mut self.view.active).observe(&record, frame.len());
         self.view.next_offset = self
             .view
@@ -243,6 +279,9 @@ impl WalWriter {
     ///
     /// Returns an I/O error when the filesystem cannot synchronize the file.
     pub fn sync(&self) -> Result<(), WalError> {
+        if !self.group_buffer.is_empty() {
+            return Err(WalError::Invariant("cannot sync an unflushed group"));
+        }
         self.active_file.sync_data()?;
         Ok(())
     }
@@ -260,7 +299,8 @@ impl WalWriter {
     }
 
     fn rotate(&mut self) -> Result<(), WalError> {
-        self.active_file.sync_data()?;
+        self.flush_group()?;
+        self.sync()?;
         let path = create_segment(&self.partition_dir, self.view.next_offset)?;
         self.active_file = OpenOptions::new().append(true).read(true).open(&path)?;
         let next = Arc::new(SegmentMeta::empty(path, self.view.next_offset));
@@ -708,6 +748,36 @@ mod tests {
             labels: BTreeMap::from([("service".to_owned(), "api".to_owned())]),
             line: line.into(),
         }
+    }
+
+    #[test]
+    fn staged_records_keep_order_across_flush_rotation_and_oversized_frames() {
+        let dir = tempdir().unwrap();
+        let (mut writer, _) = WalWriter::open(dir.path(), 0, 128 * 1024).unwrap();
+        let mut expected = Vec::new();
+        for (timestamp, len) in [16, 33_000, 33_000, 70_000, 80, 140_000, 40]
+            .into_iter()
+            .enumerate()
+        {
+            expected.push(
+                writer
+                    .stage(pending("x".repeat(len), i64::try_from(timestamp).unwrap()))
+                    .unwrap()
+                    .0,
+            );
+            assert!(writer.group_buffer.len() <= GROUP_BUFFER_BYTES);
+        }
+        assert!(matches!(writer.sync(), Err(WalError::Invariant(_))));
+        writer.flush_group().unwrap();
+        writer.sync().unwrap();
+        drop(writer);
+        let (reopened, report) = WalWriter::open(dir.path(), 0, 128 * 1024).unwrap();
+        assert_eq!(report.truncated_bytes, 0);
+        let spec = QuerySpec::new(BTreeMap::new(), None, Direction::Forward, 10);
+        assert_eq!(
+            scan_partition(&reopened.snapshot(), &spec).unwrap(),
+            expected
+        );
     }
 
     #[test]
