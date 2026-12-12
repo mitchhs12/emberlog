@@ -111,6 +111,22 @@ struct WriterOptions {
     batch_delay: Duration,
 }
 
+/// Queue residence spends the first command's collection budget. Once it
+/// expires, only poll for commands already waiting when the group started.
+/// A zero delay explicitly disables grouping, even with a backlog.
+fn collection_wait(
+    delay: Duration,
+    first_command_age: Duration,
+    initial_backlog: usize,
+    drained: usize,
+) -> Option<Duration> {
+    if delay.is_zero() {
+        return None;
+    }
+    let remaining = delay.saturating_sub(first_command_age);
+    (drained < initial_backlog || !remaining.is_zero()).then_some(remaining)
+}
+
 impl Broker {
     /// Opens every configured partition and starts its dedicated writer thread.
     ///
@@ -458,7 +474,8 @@ fn writer_loop(
 
     while let Some(first) = receiver.blocking_recv() {
         let collection_started = Instant::now();
-        metrics.set_queue_depth(partition, receiver.len());
+        let initial_backlog = receiver.len();
+        metrics.set_queue_depth(partition, initial_backlog);
         if let WriterCommand::Shutdown { ack } = first {
             let result = wal.sync().map_err(|error| error.to_string());
             if let Err(error) = &result {
@@ -484,10 +501,17 @@ fn writer_loop(
             collection_started,
             commands: vec![(records, ack)],
         };
-        let deadline = collection_started + options.batch_delay;
         let mut shutdown_ack = None;
 
-        while batch_records < options.batch_max_records && Instant::now() < deadline {
+        while batch_records < options.batch_max_records {
+            let Some(wait) = collection_wait(
+                options.batch_delay,
+                enqueued.elapsed(),
+                initial_backlog,
+                batch.commands.len() - 1,
+            ) else {
+                break;
+            };
             match receiver.poll_recv(&mut context) {
                 Poll::Ready(Some(WriterCommand::Append { records, ack, .. })) => {
                     batch_records += records.len();
@@ -497,9 +521,8 @@ fn writer_loop(
                     shutdown_ack = Some(ack);
                     break;
                 }
-                Poll::Pending => {
-                    thread::park_timeout(deadline.saturating_duration_since(Instant::now()));
-                }
+                Poll::Pending if wait.is_zero() => break,
+                Poll::Pending => thread::park_timeout(wait),
                 Poll::Ready(None) => break,
             }
         }
@@ -721,6 +744,28 @@ mod tests {
     use std::net::SocketAddr;
 
     use super::*;
+
+    #[test]
+    fn collection_budget_counts_time_already_spent_queued() {
+        let delay = Duration::from_millis(2);
+        assert_eq!(collection_wait(delay, Duration::ZERO, 0, 0), Some(delay));
+        assert_eq!(
+            collection_wait(delay, Duration::from_micros(1_800), 0, 0),
+            Some(Duration::from_micros(200))
+        );
+        assert_eq!(collection_wait(delay, delay, 0, 0), None);
+        assert_eq!(collection_wait(Duration::ZERO, Duration::ZERO, 8, 0), None);
+    }
+
+    #[test]
+    fn expired_groups_only_drain_the_original_backlog_without_parking() {
+        let delay = Duration::from_millis(2);
+        let age = Duration::from_millis(7);
+        assert_eq!(collection_wait(delay, age, 2, 0), Some(Duration::ZERO));
+        assert_eq!(collection_wait(delay, age, 2, 1), Some(Duration::ZERO));
+        assert_eq!(collection_wait(delay, age, 2, 2), None);
+        assert_eq!(collection_wait(delay, age, 2, 3), None);
+    }
 
     #[test]
     fn stable_partition_is_independent_of_insertion_order() {
