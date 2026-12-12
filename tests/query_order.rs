@@ -78,20 +78,24 @@ async fn compare_queries(broker: &Broker, all: &[StoredRecord]) {
     }
 }
 
-#[tokio::test]
-async fn queries_match_a_full_sort_across_rotations_and_recovery() {
-    let directory = tempfile::tempdir().unwrap();
-    let config = ServerConfig {
+fn config(directory: &tempfile::TempDir, partitions: usize, tail_capacity: usize) -> ServerConfig {
+    ServerConfig {
         bind: "127.0.0.1:0".parse().unwrap(),
         data_dir: directory.path().to_path_buf(),
-        partitions: 2,
+        partitions,
         segment_max_bytes: 64 * 1024,
         queue_capacity: 32,
         batch_max_records: 32,
         batch_delay_ms: 0,
         max_body_bytes: 1024 * 1024,
-        tail_capacity: 64,
-    };
+        tail_capacity,
+    }
+}
+
+#[tokio::test]
+async fn queries_match_a_full_sort_across_rotations_and_recovery() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = config(&directory, 2, 64);
     let broker = Broker::open(&config).unwrap();
     let mut tail = broker.subscribe();
     let records = fixture();
@@ -103,5 +107,100 @@ async fn queries_match_a_full_sort_across_rotations_and_recovery() {
 
     let reopened = Broker::open(&config).unwrap();
     compare_queries(&reopened, &all).await;
+    reopened.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn concurrent_reads_see_whole_partition_batches_despite_a_lagging_tail() {
+    const BATCH: u64 = 128;
+    const BATCHES: u64 = 12;
+    let directory = tempfile::tempdir().unwrap();
+    let config = config(&directory, 1, 8);
+    let broker = Broker::open(&config).unwrap();
+    let mut slow = broker.subscribe();
+    let labels = labels_for(0);
+    let spec = QuerySpec::new(labels.clone(), None, Direction::Backward, 10);
+    for batch in 0..BATCHES {
+        let before = batch * BATCH;
+        let input = (before..before + BATCH)
+            .map(|i| PendingRecord {
+                timestamp_ns: i64::try_from(i).unwrap(),
+                labels: labels.clone(),
+                line: format!("row {i}"),
+            })
+            .collect();
+        // A single partition publishes one snapshot per sync. Depending on
+        // scheduling, the query may capture the view before or after this append.
+        let (ack, read) = tokio::join!(broker.append(input), broker.query(spec.clone()));
+        assert_eq!(ack.unwrap().last().unwrap().offset, before + BATCH - 1);
+        let rows = read.unwrap();
+        if rows.is_empty() {
+            assert_eq!(batch, 0);
+            continue;
+        }
+        let end = rows[0].offset + 1;
+        assert!(end == before || end == before + BATCH);
+        assert_eq!(rows.len(), 10);
+        for (row, offset) in rows.iter().zip((0..end).rev()) {
+            assert_eq!(row.offset, offset);
+            assert_eq!(row.line, format!("row {offset}"));
+        }
+    }
+    let total = BATCH * BATCHES;
+    assert!(broker.partition_statuses()[0].segments > 1);
+    assert_eq!(broker.query(spec).await.unwrap()[0].offset, total - 1);
+    assert_eq!(
+        slow.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Lagged(
+            total - 8
+        ))
+    );
+    assert_eq!(slow.try_recv().unwrap().offset, total - 8);
+    broker.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn failed_rotation_keeps_unacknowledged_frames_out_of_the_published_index() {
+    let directory = tempfile::tempdir().unwrap();
+    let config = config(&directory, 1, 8);
+    let broker = Broker::open(&config).unwrap();
+    let record = |timestamp_ns, bytes| PendingRecord {
+        timestamp_ns,
+        labels: labels_for(0),
+        line: "x".repeat(bytes),
+    };
+    let query = QuerySpec::new(labels_for(0), None, Direction::Forward, 10);
+    broker.append(vec![record(1, 64)]).await.unwrap();
+    let acknowledged = broker.query(query.clone()).await.unwrap();
+    assert_eq!(acknowledged.len(), 1);
+    let mut tail = broker.subscribe();
+
+    // The second frame fits. Appending the third forces an exclusive create
+    // at offset two, which fails because the next segment already exists.
+    let next = directory
+        .path()
+        .join("partition-0000/segment-00000000000000000002.wal");
+    std::fs::File::create_new(next).unwrap();
+    let batch = vec![record(2, 32 * 1024), record(3, 32 * 1024)];
+    assert!(broker.append(batch).await.is_err());
+    assert_eq!(broker.query(query.clone()).await.unwrap(), acknowledged);
+    assert_eq!(
+        tail.try_recv(),
+        Err(tokio::sync::broadcast::error::TryRecvError::Empty)
+    );
+    assert!(broker.append(vec![record(4, 64)]).await.is_err());
+    assert!(broker.shutdown().await.is_err());
+    assert!(!broker.partition_statuses()[0].healthy);
+
+    // Recovery can legitimately find a complete, unacknowledged frame.
+    let reopened = Broker::open(&config).unwrap();
+    let after = reopened.query(query).await.unwrap();
+    assert_eq!(after.len(), 2);
+    assert_eq!(after[0], acknowledged[0]);
+    assert_eq!((after[1].offset, after[1].timestamp_ns), (1, 2));
+    assert_eq!(
+        reopened.append(vec![record(5, 64)]).await.unwrap()[0].offset,
+        2
+    );
     reopened.shutdown().await.unwrap();
 }

@@ -44,6 +44,7 @@ fn check(snapshot: &WalSnapshot, committed: &[StoredRecord]) {
             query(&[], Some("retry"), 500).with_time_range(-5, 5),
             query(&[("service", "svc-3")], None, 129),
             query(&[("zone", "z-0"), ("service", "svc-1")], Some("retry"), 3),
+            query(&[("request", "1")], None, 10),
             query(&[("request", "128")], None, 1),
             query(&[("request", "1536")], Some("ok"), 1),
             query(&[("request", "absent")], None, 10),
@@ -70,9 +71,23 @@ fn check(snapshot: &WalSnapshot, committed: &[StoredRecord]) {
 
 #[test]
 fn indexed_queries_match_full_sort_across_block_growth_rotation_and_recovery() {
+    for high_cardinality in [false, true] {
+        compare_snapshots(high_cardinality);
+    }
+}
+
+fn compare_snapshots(high_cardinality: bool) {
     let dir = tempfile::tempdir().unwrap();
     let (mut writer, _) = WalWriter::open(dir.path(), 0, SEGMENT_BYTES).unwrap();
-    let mut input = records();
+    // Exercise both label postings and the high-cardinality fallback.
+    let mut input = records().enumerate().map(|(i, mut record)| {
+        if !high_cardinality {
+            record
+                .labels
+                .insert("request".into(), (i / 128).to_string());
+        }
+        record
+    });
     let mut all = Vec::new();
     // Pin the first partial block, fill it, then grow and rotate the same file.
     for record in input.by_ref().take(127) {
