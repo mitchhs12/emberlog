@@ -22,7 +22,7 @@ use crate::{
     metrics::Metrics,
     model::{IndexedPosition, PartitionStatus, PendingRecord, RecordPosition, StoredRecord},
     query::QuerySpec,
-    wal::{ScanStats, WalError, WalSnapshot, WalWriter, scan_partition_with_stats},
+    wal::{PublishedWal, ScanStats, WalError, WalWriter},
 };
 
 const MANIFEST_VERSION: u16 = 1;
@@ -66,7 +66,7 @@ type PendingAcknowledgement = (AppendAck, Vec<IndexedPosition>);
 
 #[derive(Debug, Clone)]
 struct PartitionRuntimeState {
-    wal: WalSnapshot,
+    wal: PublishedWal,
     error: Option<String>,
     stopped: bool,
 }
@@ -138,7 +138,7 @@ impl Broker {
         };
 
         for (writer, report) in recovered {
-            let snapshot = writer.snapshot();
+            let snapshot = writer.published_snapshot();
             let partition = snapshot.partition;
             metrics.add_recovery_truncated(report.truncated_bytes);
             metrics.add_recovered_records(report.recovered_records);
@@ -292,7 +292,7 @@ impl Broker {
             let mut records = Vec::with_capacity(limit.saturating_mul(2));
             let mut stats = ScanStats::default();
             for snapshot in &snapshots {
-                records.extend(scan_partition_with_stats(snapshot, &spec, &mut stats)?);
+                records.extend(snapshot.scan(&spec, &mut stats)?);
                 records
                     .sort_by_key(|record| (record.timestamp_ns, record.partition, record.offset));
                 if !direction.is_forward() {
@@ -339,7 +339,7 @@ impl Broker {
                 PartitionStatus {
                     partition: handle.partition,
                     next_offset: state.wal.next_offset,
-                    segments: state.wal.segments.len(),
+                    segments: state.wal.segment_count(),
                     queue_depth: handle
                         .queue_capacity
                         .saturating_sub(handle.sender.capacity()),
@@ -542,7 +542,7 @@ fn commit_batch(
     metrics.observe_fsync(sync_started.elapsed());
     metrics.add_wal_bytes(written_bytes);
     metrics.add_ingested_records(u64::try_from(committed.len()).unwrap_or(u64::MAX));
-    let snapshot = wal.snapshot();
+    let snapshot = wal.published_snapshot();
     metrics.set_next_offset(snapshot.partition, snapshot.next_offset);
     write_lock(state).wal = snapshot;
 

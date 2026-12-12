@@ -56,7 +56,7 @@ impl Metrics {
         )?;
         let query_segments_skipped_total = IntCounter::new(
             "query_segments_skipped_total",
-            "WAL segments skipped using timestamp bounds by successful queries.",
+            "WAL segments skipped using time or label indexes by successful queries.",
         )?;
         let backpressure_rejections_total = IntCounter::new(
             "backpressure_rejections_total",

@@ -1,9 +1,12 @@
+mod index;
+
 use std::{
     cmp::Reverse,
     collections::BinaryHeap,
     fs::{self, File, OpenOptions},
-    io::{self, Read, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use crc32fast::Hasher;
@@ -49,6 +52,7 @@ pub struct SegmentMeta {
     pub committed_len: u64,
     pub min_timestamp_ns: Option<i64>,
     pub max_timestamp_ns: Option<i64>,
+    index: index::Index,
 }
 
 impl SegmentMeta {
@@ -60,12 +64,15 @@ impl SegmentMeta {
             committed_len: 0,
             min_timestamp_ns: None,
             max_timestamp_ns: None,
+            index: index::Index::default(),
         }
     }
 
     fn observe(&mut self, record: &StoredRecord, frame_len: usize) {
         self.last_offset = Some(record.offset);
+        let start = self.committed_len;
         self.committed_len += u64::try_from(frame_len).unwrap_or(u64::MAX);
+        self.index.observe(record, start, self.committed_len);
         self.min_timestamp_ns = Some(
             self.min_timestamp_ns
                 .map_or(record.timestamp_ns, |current| {
@@ -104,13 +111,41 @@ pub struct RecoveryReport {
     pub recovered_records: u64,
 }
 
+// The broker shares the sealed segment table until rotation. A query pins both
+// Arcs under the partition lock and performs all I/O after releasing it.
+#[derive(Debug, Clone)]
+pub(crate) struct PublishedWal {
+    pub partition: u16,
+    pub next_offset: u64,
+    sealed: Arc<Vec<SegmentMeta>>,
+    active: Arc<SegmentMeta>,
+}
+
+impl PublishedWal {
+    pub fn segment_count(&self) -> usize {
+        self.sealed.len() + 1
+    }
+
+    fn segments(&self) -> impl DoubleEndedIterator<Item = &SegmentMeta> {
+        self.sealed
+            .iter()
+            .chain(std::iter::once(self.active.as_ref()))
+    }
+
+    pub fn scan(
+        &self,
+        spec: &QuerySpec,
+        stats: &mut ScanStats,
+    ) -> Result<Vec<StoredRecord>, WalError> {
+        scan::<true>(self.segments(), spec, stats)
+    }
+}
+
 pub struct WalWriter {
-    partition: u16,
     partition_dir: PathBuf,
     segment_max_bytes: u64,
     active_file: File,
-    segments: Vec<SegmentMeta>,
-    next_offset: u64,
+    view: PublishedWal,
 }
 
 impl WalWriter {
@@ -134,24 +169,25 @@ impl WalWriter {
             segments.push(SegmentMeta::empty(path, next_offset));
         }
 
-        let active_path = segments
-            .last()
-            .ok_or(WalError::Invariant("recovery produced no active segment"))?
-            .path
-            .clone();
+        let active = segments
+            .pop()
+            .ok_or(WalError::Invariant("recovery produced no active segment"))?;
         let active_file = OpenOptions::new()
             .append(true)
             .read(true)
-            .open(active_path)?;
+            .open(&active.path)?;
 
         Ok((
             Self {
-                partition,
                 partition_dir,
                 segment_max_bytes,
                 active_file,
-                segments,
-                next_offset,
+                view: PublishedWal {
+                    partition,
+                    next_offset,
+                    sealed: Arc::new(segments),
+                    active: Arc::new(active),
+                },
             },
             report,
         ))
@@ -168,8 +204,8 @@ impl WalWriter {
     pub fn append(&mut self, pending: PendingRecord) -> Result<(StoredRecord, usize), WalError> {
         let record = StoredRecord {
             version: RECORD_VERSION,
-            partition: self.partition,
-            offset: self.next_offset,
+            partition: self.view.partition,
+            offset: self.view.next_offset,
             timestamp_ns: pending.timestamp_ns,
             ingested_at_ns: now_ns(),
             labels: pending.labels,
@@ -178,21 +214,15 @@ impl WalWriter {
         let frame = encode_frame(&record)?;
         let frame_len = u64::try_from(frame.len()).unwrap_or(u64::MAX);
 
-        let active_len = self
-            .segments
-            .last()
-            .ok_or(WalError::Invariant("writer has no active segment"))?
-            .committed_len;
+        let active_len = self.view.active.committed_len;
         if active_len > 0 && active_len.saturating_add(frame_len) > self.segment_max_bytes {
             self.rotate()?;
         }
 
         self.active_file.write_all(&frame)?;
-        self.segments
-            .last_mut()
-            .ok_or(WalError::Invariant("writer has no active segment"))?
-            .observe(&record, frame.len());
-        self.next_offset = self
+        Arc::make_mut(&mut self.view.active).observe(&record, frame.len());
+        self.view.next_offset = self
+            .view
             .next_offset
             .checked_add(1)
             .ok_or(WalError::OffsetOverflow)?;
@@ -211,18 +241,23 @@ impl WalWriter {
 
     pub fn snapshot(&self) -> WalSnapshot {
         WalSnapshot {
-            partition: self.partition,
-            next_offset: self.next_offset,
-            segments: self.segments.clone(),
+            partition: self.view.partition,
+            next_offset: self.view.next_offset,
+            segments: self.view.segments().cloned().collect(),
         }
+    }
+
+    pub(crate) fn published_snapshot(&self) -> PublishedWal {
+        self.view.clone()
     }
 
     fn rotate(&mut self) -> Result<(), WalError> {
         self.active_file.sync_data()?;
-        let path = create_segment(&self.partition_dir, self.next_offset)?;
+        let path = create_segment(&self.partition_dir, self.view.next_offset)?;
         self.active_file = OpenOptions::new().append(true).read(true).open(&path)?;
-        self.segments
-            .push(SegmentMeta::empty(path, self.next_offset));
+        let next = Arc::new(SegmentMeta::empty(path, self.view.next_offset));
+        let previous = std::mem::replace(&mut self.view.active, next);
+        Arc::make_mut(&mut self.view.sealed).push(Arc::unwrap_or_clone(previous));
         Ok(())
     }
 }
@@ -251,36 +286,105 @@ pub(crate) fn scan_partition_with_stats(
     spec: &QuerySpec,
     stats: &mut ScanStats,
 ) -> Result<Vec<StoredRecord>, WalError> {
-    scan::<true>(snapshot, spec, stats)
+    scan::<true>(snapshot.segments.iter(), spec, stats)
+}
+
+fn ordered<T>(
+    mut items: impl DoubleEndedIterator<Item = T>,
+    reverse: bool,
+) -> impl Iterator<Item = T> {
+    std::iter::from_fn(move || {
+        if reverse {
+            items.next_back()
+        } else {
+            items.next()
+        }
+    })
 }
 
 // Tests also instantiate the original fixed-range, append-order scan.
-fn scan<const PRUNE: bool>(
-    snapshot: &WalSnapshot,
+fn scan<'a, const PRUNE: bool>(
+    segments: impl DoubleEndedIterator<Item = &'a SegmentMeta>,
     spec: &QuerySpec,
     stats: &mut ScanStats,
 ) -> Result<Vec<StoredRecord>, WalError> {
-    let mut earliest = BinaryHeap::with_capacity(spec.limit.min(1_000));
-    let mut latest = BinaryHeap::with_capacity(spec.limit.min(1_000));
-    let (mut start, mut end) = (spec.start_ns, spec.end_ns);
-    let mut segments = snapshot.segments.iter();
-
-    // Append order is a hint only. An older segment may contain a newer record.
-    while let Some(segment) = if PRUNE && !spec.direction.is_forward() {
-        segments.next_back()
-    } else {
-        segments.next()
-    } {
-        if !segment.overlaps(start, end) {
-            stats.segments_skipped += 1;
-            continue;
+    let mut best = TopK::new(spec);
+    let terms = index::terms(&spec.selector);
+    let reverse = PRUNE && !spec.direction.is_forward();
+    for segment in ordered(segments, reverse) {
+        let mut file = None;
+        let (start, end) = best.bounds::<PRUNE>();
+        if segment.overlaps(start, end) {
+            // Missing metadata cannot prove that a region is safe to skip.
+            if !PRUNE || segment.min_timestamp_ns.is_none() || segment.max_timestamp_ns.is_none() {
+                best.read_span(segment, &mut file, 0, segment.committed_len, stats)?;
+            } else {
+                for block in ordered(segment.index.candidates(&terms), reverse) {
+                    let (start, end) = best.bounds::<PRUNE>();
+                    if block.min <= end && block.max >= start {
+                        best.read_span(segment, &mut file, block.start, block.end, stats)?;
+                    }
+                }
+            }
         }
-        stats.segments_scanned += 1;
-        let mut file = File::open(&segment.path)?;
-        let mut position = 0_u64;
-        while position < segment.committed_len {
-            let remaining = segment.committed_len - position;
-            let (record, frame_len) = read_frame(&mut file, remaining, &segment.path, position)?
+        if file.is_some() {
+            stats.segments_scanned += 1;
+        } else {
+            stats.segments_skipped += 1;
+        }
+    }
+    Ok(best.finish())
+}
+
+struct TopK<'a> {
+    spec: &'a QuerySpec,
+    earliest: BinaryHeap<RankedRecord>,
+    latest: BinaryHeap<Reverse<RankedRecord>>,
+}
+
+impl<'a> TopK<'a> {
+    fn new(spec: &'a QuerySpec) -> Self {
+        Self {
+            spec,
+            earliest: BinaryHeap::new(),
+            latest: BinaryHeap::new(),
+        }
+    }
+
+    fn bounds<const PRUNE: bool>(&self) -> (i64, i64) {
+        let mut start = self.spec.start_ns;
+        let mut end = self.spec.end_ns;
+        // Only a full heap of matches establishes a cutoff. Equal timestamps
+        // remain eligible because partition and offset break ties.
+        if PRUNE && self.spec.limit > 0 {
+            if self.earliest.len() == self.spec.limit {
+                end = self.earliest.peek().expect("nonempty heap").0.timestamp_ns;
+            } else if self.latest.len() == self.spec.limit {
+                let Reverse(worst) = self.latest.peek().expect("nonempty heap");
+                start = worst.0.timestamp_ns;
+            }
+        }
+        (start, end)
+    }
+
+    fn read_span(
+        &mut self,
+        segment: &SegmentMeta,
+        file: &mut Option<File>,
+        mut position: u64,
+        end: u64,
+        stats: &mut ScanStats,
+    ) -> Result<(), WalError> {
+        if end > segment.committed_len {
+            return Err(WalError::Invariant("index extends beyond committed WAL"));
+        }
+        let file = match file {
+            Some(file) => file,
+            None => file.insert(File::open(&segment.path)?),
+        };
+        file.seek(SeekFrom::Start(position))?;
+        while position < end {
+            let (record, frame_len) = read_frame(file, end - position, &segment.path, position)?
                 .ok_or_else(|| WalError::Corruption {
                     path: segment.path.clone(),
                     position,
@@ -288,43 +392,35 @@ fn scan<const PRUNE: bool>(
                 })?;
             position += frame_len;
             stats.frames += 1;
-
-            if spec.matches(&record) {
-                if spec.direction.is_forward() {
-                    earliest.push(RankedRecord(record));
-                    if earliest.len() > spec.limit {
-                        earliest.pop();
+            if self.spec.matches(&record) {
+                if self.spec.direction.is_forward() {
+                    self.earliest.push(RankedRecord(record));
+                    if self.earliest.len() > self.spec.limit {
+                        self.earliest.pop();
                     }
                 } else {
-                    latest.push(Reverse(RankedRecord(record)));
-                    if latest.len() > spec.limit {
-                        latest.pop();
+                    self.latest.push(Reverse(RankedRecord(record)));
+                    if self.latest.len() > self.spec.limit {
+                        self.latest.pop();
                     }
                 }
             }
         }
-
-        // Only a full heap of matches establishes a cutoff. Keep the boundary
-        // inclusive because equal timestamps are ranked by partition and offset.
-        if PRUNE && spec.limit > 0 {
-            if earliest.len() == spec.limit {
-                end = earliest.peek().expect("nonempty heap").0.timestamp_ns;
-            } else if latest.len() == spec.limit {
-                let Reverse(worst) = latest.peek().expect("nonempty heap");
-                start = worst.0.timestamp_ns;
-            }
-        }
+        Ok(())
     }
 
-    let mut records: Vec<StoredRecord> = if spec.direction.is_forward() {
-        earliest.into_iter().map(|ranked| ranked.0).collect()
-    } else {
-        latest.into_iter().map(|Reverse(ranked)| ranked.0).collect()
-    };
-    records.sort_by_key(|record: &StoredRecord| {
-        (record.timestamp_ns, record.partition, record.offset)
-    });
-    Ok(records)
+    fn finish(self) -> Vec<StoredRecord> {
+        let mut records: Vec<_> = if self.spec.direction.is_forward() {
+            self.earliest.into_iter().map(|ranked| ranked.0).collect()
+        } else {
+            self.latest
+                .into_iter()
+                .map(|Reverse(ranked)| ranked.0)
+                .collect()
+        };
+        records.sort_by_key(|record| (record.timestamp_ns, record.partition, record.offset));
+        records
+    }
 }
 
 #[derive(Debug)]
@@ -792,7 +888,9 @@ mod tests {
                 )
                 .with_time_range(start, end);
                 let mut stats = ScanStats::default();
-                let expected = scan::<false>(&snapshot, &spec, &mut ScanStats::default()).unwrap();
+                let expected =
+                    scan::<false>(snapshot.segments.iter(), &spec, &mut ScanStats::default())
+                        .unwrap();
                 let actual = scan_partition_with_stats(&snapshot, &spec, &mut stats).unwrap();
                 assert_eq!(actual, expected, "{spec:?}");
                 assert_eq!(stats.segments_scanned + stats.segments_skipped, 9);
@@ -803,6 +901,38 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn published_views_share_sealed_segments_and_keep_their_own_active_boundary() {
+        let directory = tempdir().unwrap();
+        let (mut writer, _) = WalWriter::open(directory.path(), 0, 64 * 1024).unwrap();
+        for i in 0..512 {
+            writer.append(pending("row", i)).unwrap();
+        }
+        writer.sync().unwrap();
+        let old = writer.published_snapshot();
+        assert!(!old.sealed.is_empty());
+        writer.append(pending("later", 512)).unwrap();
+        writer.sync().unwrap();
+        let new = writer.published_snapshot();
+        assert!(Arc::ptr_eq(&old.sealed, &new.sealed));
+        assert!(!Arc::ptr_eq(&old.active, &new.active));
+        let query = QuerySpec::new(
+            BTreeMap::new(),
+            Some("later".into()),
+            Direction::Backward,
+            1,
+        );
+        assert!(
+            old.scan(&query, &mut ScanStats::default())
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            new.scan(&query, &mut ScanStats::default()).unwrap()[0].offset,
+            512
+        );
     }
 
     #[test]
@@ -817,7 +947,8 @@ mod tests {
         for direction in [Direction::Forward, Direction::Backward] {
             let spec = QuerySpec::new(BTreeMap::new(), None, direction, 1);
             let mut stats = ScanStats::default();
-            let expected = scan::<false>(&snapshot, &spec, &mut ScanStats::default()).unwrap();
+            let expected =
+                scan::<false>(snapshot.segments.iter(), &spec, &mut ScanStats::default()).unwrap();
             let actual = scan_partition_with_stats(&snapshot, &spec, &mut stats).unwrap();
             assert_eq!(actual, expected);
             assert_eq!(stats.frames, 1);
