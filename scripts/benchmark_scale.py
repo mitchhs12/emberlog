@@ -10,7 +10,7 @@ import statistics
 import sys
 import tempfile
 import time
-from contextlib import closing
+from contextlib import ExitStack, closing
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlencode
@@ -101,6 +101,50 @@ def run(binary, directory, count, reference, args):
                 return result
 
 
+def sync_counters(conn):
+    """Count group syncs above an existing Prometheus histogram boundary."""
+    conn.request("GET", "/metrics")
+    response = conn.getresponse()
+    prefix = "emberlog_wal_fsync_duration_seconds_"
+    values = dict(line[len(prefix):].split() for line in response.read().decode().splitlines()
+                  if line.startswith(prefix))
+    count = int(values["count"])
+    return count, count - int(values['bucket{le="0.0512"}'])
+
+
+def paired_writes(work, builds, directory, seeded_offsets, args):
+    """Keep both processes open, driving only one at a time at matched offsets."""
+    runs = []
+    with ExitStack() as stack:
+        servers = {}
+        for name in builds:
+            tmp = stack.enter_context(tempfile.TemporaryDirectory(dir=ROOT, prefix=".emberlog-bench-"))
+            data = shutil.copytree(directory, Path(tmp) / "data")
+            binary = work / (name + ".bin")
+            address, env = stack.enter_context(server(binary, data, *OPTIONS, startup_timeout=180))
+            if offsets(address) != seeded_offsets:
+                raise RuntimeError("recovered offsets differ from seed")
+            conn = stack.enter_context(closing(http.client.HTTPConnection(address, timeout=180)))
+            servers[name] = binary, address, env, conn
+        for trial in range(args.trials):
+            start = None
+            for name in (builds if trial % 2 == 0 else reversed(builds)):
+                binary, address, env, conn = servers[name]
+                before = offsets(address)
+                if start is not None and before != start:
+                    raise RuntimeError("paired windows need identical starting offsets")
+                start = before
+                syncs, slow = sync_counters(conn)
+                result = append_window(binary, address, env, conn, before,
+                                       args.requests, args.paired_writes)
+                total, late = sync_counters(conn)
+                runs.append(dict(result, trial=trial + 1, build=name, start_offsets=start,
+                                 syncs=total - syncs, syncs_over_51_2_ms=late - slow))
+                print(f"pair {trial+1} {name[:8]}: p99 {result['append_p99_ms']:.2f} ms, "
+                      f"{late - slow} slow syncs", file=sys.stderr, flush=True)
+    return runs
+
+
 def compare(work, builds, args):
     report = {"utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "host": host_info(), "rustc": read("rustc", "--version"), "profile": "release",
@@ -111,6 +155,12 @@ def compare(work, builds, args):
     for index, count in enumerate(args.history):
         directory = work / str(count)
         seeded_offsets = seed(work / (next(iter(builds)) + ".bin"), directory, count, OPTIONS)
+        if args.paired_writes:
+            report.pop("reads")
+            report["mode"] = args.paired_writes
+            report["history"] = count
+            report["runs"] = paired_writes(work, builds, directory, seeded_offsets, args)
+            break
         reference = {}
         for name in (builds if index % 2 == 0 else reversed(builds)):
             print(f"{count:,} records, {name[:8]}", file=sys.stderr, flush=True)
@@ -128,7 +178,11 @@ def main():
     parser.add_argument("--reads", type=int, default=5, help="samples per frozen query")
     parser.add_argument("--trials", type=int, default=3, help="paired write windows per build")
     parser.add_argument("--requests", type=int, default=2000, help="appends per window")
+    parser.add_argument("--paired-writes", choices=("write_only", "mixed"),
+                        help="alternate two builds at matched offsets for a single workload")
     args = parser.parse_args()
+    if args.paired_writes and (not args.compare or len(args.history) != 1):
+        parser.error("--paired-writes requires --compare and one --history size")
     if (min(args.history) < 10 * STREAMS or len(set(args.history)) != len(args.history)
             or min(args.trials, args.reads) < 1 or args.requests < STREAMS):
         parser.error("use distinct histories >= 640, positive reads and trials and >= 64 writes")
