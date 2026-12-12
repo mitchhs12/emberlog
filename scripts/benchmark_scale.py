@@ -101,15 +101,33 @@ def run(binary, directory, count, reference, args):
                 return result
 
 
-def sync_counters(conn):
-    """Count group syncs above an existing Prometheus histogram boundary."""
+def stage_counters(conn):
+    """Read cumulative group timings, including the older builds' sync histogram."""
     conn.request("GET", "/metrics")
     response = conn.getresponse()
-    prefix = "emberlog_wal_fsync_duration_seconds_"
-    values = dict(line[len(prefix):].split() for line in response.read().decode().splitlines()
-                  if line.startswith(prefix))
-    count = int(values["count"])
-    return count, count - int(values['bucket{le="0.0512"}'])
+    lines = response.read().decode().splitlines()
+    if response.status != 200:
+        raise RuntimeError("writer telemetry unavailable")
+    stages = {}
+    for name in ("writer_queue_wait", "writer_collection", "writer_wal_append",
+                 "wal_fsync", "writer_publish"):
+        prefix = f"emberlog_{name}_seconds_"
+        values = dict(line[len(prefix):].split() for line in lines if line.startswith(prefix))
+        if values:
+            stages[name] = (int(values["count"]), float(values["sum"]),
+                            int(values['bucket{le="0.0512"}']))
+    return stages
+
+
+def stage_deltas(before, after):
+    groups = after["wal_fsync"][0] - before["wal_fsync"][0]
+    result = {}
+    for key in after:
+        count, seconds, within = (a - b for a, b in zip(after[key], before[key]))
+        if count != groups or groups <= 0 or not 0 <= within <= groups:
+            raise RuntimeError("inconsistent writer group counts")
+        result[key] = {"mean_ms": seconds * 1000 / groups, "over_51_2_ms": groups - within}
+    return groups, result
 
 
 def paired_writes(work, builds, directory, seeded_offsets, args):
@@ -134,14 +152,15 @@ def paired_writes(work, builds, directory, seeded_offsets, args):
                 if start is not None and before != start:
                     raise RuntimeError("paired windows need identical starting offsets")
                 start = before
-                syncs, slow = sync_counters(conn)
+                stages = stage_counters(conn)
                 result = append_window(binary, address, env, conn, before,
                                        args.requests, args.paired_writes)
-                total, late = sync_counters(conn)
+                groups, timings = stage_deltas(stages, stage_counters(conn))
+                slow = timings["wal_fsync"]["over_51_2_ms"]
                 runs.append(dict(result, trial=trial + 1, build=name, start_offsets=start,
-                                 syncs=total - syncs, syncs_over_51_2_ms=late - slow))
+                                 syncs=groups, syncs_over_51_2_ms=slow, stages=timings))
                 print(f"pair {trial+1} {name[:8]}: p99 {result['append_p99_ms']:.2f} ms, "
-                      f"{late - slow} slow syncs", file=sys.stderr, flush=True)
+                      f"{slow} slow syncs", file=sys.stderr, flush=True)
     return runs
 
 

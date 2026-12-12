@@ -7,10 +7,50 @@ use prometheus::{
 
 pub const CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
 
+/// Pre-registered handles keep label lookups out of the commit path.
+#[derive(Debug, Clone)]
+pub(crate) struct WriterTimings {
+    pub queue_wait: Histogram,
+    pub collection: Histogram,
+    pub wal_append: Histogram,
+    pub publish: Histogram,
+}
+
+impl WriterTimings {
+    fn new(registry: &Registry) -> prometheus::Result<Self> {
+        let stage = |name: &str, help: &str| -> prometheus::Result<Histogram> {
+            // Align with the fsync buckets and extend them down to 1.5625 µs.
+            let buckets = exponential_buckets(0.000_1 / 64.0, 2.0, 23)?;
+            let histogram = Histogram::with_opts(HistogramOpts::new(name, help).buckets(buckets))?;
+            registry.register(Box::new(histogram.clone()))?;
+            Ok(histogram)
+        };
+        Ok(Self {
+            queue_wait: stage(
+                "writer_queue_wait_seconds",
+                "Time from enqueue to dequeue of the first command in a committed partition batch.",
+            )?,
+            collection: stage(
+                "writer_collection_seconds",
+                "Time collecting commands after dequeuing the first command in a committed batch.",
+            )?,
+            wal_append: stage(
+                "writer_wal_append_seconds",
+                "Time encoding, writing and indexing a committed batch, including segment rotation.",
+            )?,
+            publish: stage(
+                "writer_publish_seconds",
+                "Time publishing a synced batch to metrics, readers and live subscribers before acknowledgement.",
+            )?,
+        })
+    }
+}
+
 /// Application metrics backed by an isolated, non-global Prometheus registry.
 #[derive(Debug, Clone)]
 pub struct Metrics {
     registry: Registry,
+    pub(crate) writer: WriterTimings,
     pub ingest_requests_total: IntCounterVec,
     pub query_requests_total: IntCounterVec,
     pub query_frames_scanned_total: IntCounter,
@@ -109,6 +149,7 @@ impl Metrics {
         )?;
 
         let metrics = Self {
+            writer: WriterTimings::new(&registry)?,
             registry,
             ingest_requests_total,
             query_requests_total,

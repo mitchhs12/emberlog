@@ -7,7 +7,8 @@ use std::{
         Arc, Mutex, RwLock,
         atomic::{AtomicBool, Ordering},
     },
-    thread::JoinHandle,
+    task::{Context, Poll, Wake, Waker},
+    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
@@ -52,6 +53,7 @@ struct IndexedPendingRecord {
 
 enum WriterCommand {
     Append {
+        enqueued: Instant,
         records: Vec<IndexedPendingRecord>,
         ack: oneshot::Sender<Result<Vec<IndexedPosition>, String>>,
     },
@@ -61,8 +63,13 @@ enum WriterCommand {
 }
 
 type AppendAck = oneshot::Sender<Result<Vec<IndexedPosition>, String>>;
-type WriterBatch = Vec<(Vec<IndexedPendingRecord>, AppendAck)>;
 type PendingAcknowledgement = (AppendAck, Vec<IndexedPosition>);
+
+struct WriterBatch {
+    first_enqueued: Instant,
+    collection_started: Instant,
+    commands: Vec<(Vec<IndexedPendingRecord>, AppendAck)>,
+}
 
 #[derive(Debug, Clone)]
 struct PartitionRuntimeState {
@@ -241,7 +248,11 @@ impl Broker {
         let mut acknowledgements = Vec::with_capacity(reserved.len());
         for (partition, records, permit) in reserved {
             let (ack, receiver) = oneshot::channel();
-            permit.send(WriterCommand::Append { records, ack });
+            permit.send(WriterCommand::Append {
+                enqueued: Instant::now(),
+                records,
+                ack,
+            });
             let handle = &self.inner.partitions[partition];
             self.inner.metrics.set_queue_depth(
                 handle.partition,
@@ -419,6 +430,20 @@ impl Broker {
     }
 }
 
+// One dedicated thread owns each receiver. poll_recv registers this waker
+// before returning Pending, so an enqueue racing park_timeout leaves a token.
+struct WriterWake(thread::Thread);
+
+impl Wake for WriterWake {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
 fn writer_loop(
     mut wal: WalWriter,
     mut receiver: mpsc::Receiver<WriterCommand>,
@@ -428,8 +453,11 @@ fn writer_loop(
     options: WriterOptions,
 ) {
     let partition = read_lock(state).wal.partition;
+    let waker = Waker::from(Arc::new(WriterWake(thread::current())));
+    let mut context = Context::from_waker(&waker);
 
     while let Some(first) = receiver.blocking_recv() {
+        let collection_started = Instant::now();
         metrics.set_queue_depth(partition, receiver.len());
         if let WriterCommand::Shutdown { ack } = first {
             let result = wal.sync().map_err(|error| error.to_string());
@@ -442,28 +470,37 @@ fn writer_loop(
             return;
         }
 
-        let WriterCommand::Append { records, ack } = first else {
+        let WriterCommand::Append {
+            enqueued,
+            records,
+            ack,
+        } = first
+        else {
             unreachable!("shutdown is handled above")
         };
-        let mut batch = vec![(records, ack)];
-        let mut batch_records = batch[0].0.len();
-        let deadline = Instant::now() + options.batch_delay;
+        let mut batch_records = records.len();
+        let mut batch = WriterBatch {
+            first_enqueued: enqueued,
+            collection_started,
+            commands: vec![(records, ack)],
+        };
+        let deadline = collection_started + options.batch_delay;
         let mut shutdown_ack = None;
 
         while batch_records < options.batch_max_records && Instant::now() < deadline {
-            match receiver.try_recv() {
-                Ok(WriterCommand::Append { records, ack }) => {
+            match receiver.poll_recv(&mut context) {
+                Poll::Ready(Some(WriterCommand::Append { records, ack, .. })) => {
                     batch_records += records.len();
-                    batch.push((records, ack));
+                    batch.commands.push((records, ack));
                 }
-                Ok(WriterCommand::Shutdown { ack }) => {
+                Poll::Ready(Some(WriterCommand::Shutdown { ack })) => {
                     shutdown_ack = Some(ack);
                     break;
                 }
-                Err(mpsc::error::TryRecvError::Empty) => {
-                    std::thread::sleep(Duration::from_micros(100));
+                Poll::Pending => {
+                    thread::park_timeout(deadline.saturating_duration_since(Instant::now()));
                 }
-                Err(mpsc::error::TryRecvError::Disconnected) => break,
+                Poll::Ready(None) => break,
             }
         }
         metrics.set_queue_depth(partition, receiver.len());
@@ -499,11 +536,13 @@ fn commit_batch(
     tail: &broadcast::Sender<StoredRecord>,
     metrics: &Metrics,
 ) -> Result<(), String> {
-    let mut acknowledgements: Vec<PendingAcknowledgement> = Vec::with_capacity(batch.len());
+    let append_started = Instant::now();
+    let mut acknowledgements: Vec<PendingAcknowledgement> =
+        Vec::with_capacity(batch.commands.len());
     let mut committed = Vec::new();
     let mut written_bytes = 0_u64;
 
-    for (records, ack) in batch {
+    for (records, ack) in batch.commands {
         let mut positions = Vec::with_capacity(records.len());
         for indexed in records {
             let (record, frame_bytes) = match wal.append(indexed.record) {
@@ -539,7 +578,7 @@ fn commit_batch(
         }
         return Err(message);
     }
-    metrics.observe_fsync(sync_started.elapsed());
+    let publish_started = Instant::now();
     metrics.add_wal_bytes(written_bytes);
     metrics.add_ingested_records(u64::try_from(committed.len()).unwrap_or(u64::MAX));
     let snapshot = wal.published_snapshot();
@@ -549,6 +588,26 @@ fn commit_batch(
     for record in committed {
         let _ = tail.send(record);
     }
+    // Observe one sample per successful partition group, independent of its
+    // record count. The queue sample belongs to the first dequeued command.
+    let publish_elapsed = publish_started.elapsed();
+    metrics.observe_fsync(publish_started - sync_started);
+    metrics
+        .writer
+        .queue_wait
+        .observe((batch.collection_started - batch.first_enqueued).as_secs_f64());
+    metrics
+        .writer
+        .collection
+        .observe((append_started - batch.collection_started).as_secs_f64());
+    metrics
+        .writer
+        .wal_append
+        .observe((sync_started - append_started).as_secs_f64());
+    metrics
+        .writer
+        .publish
+        .observe(publish_elapsed.as_secs_f64());
     for (ack, positions) in acknowledgements {
         let _ = ack.send(Ok(positions));
     }
@@ -695,6 +754,32 @@ mod tests {
             max_body_bytes: 1024 * 1024,
             tail_capacity: 32,
         }
+    }
+
+    #[tokio::test]
+    async fn records_one_sample_per_stage_for_a_multi_record_partition_commit() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut config = small_queues(&directory, 1);
+        config.batch_delay_ms = 2;
+        let broker = Broker::open(&config).unwrap();
+        let row = PendingRecord {
+            timestamp_ns: 1,
+            labels: BTreeMap::from([("service".to_owned(), "test".to_owned())]),
+            line: "batch".to_owned(),
+        };
+        broker.append(vec![row; 3]).await.unwrap();
+        let encoded = broker.metrics().encode().unwrap();
+        for stage in [
+            "writer_queue_wait_seconds",
+            "writer_collection_seconds",
+            "writer_wal_append_seconds",
+            "wal_fsync_duration_seconds",
+            "writer_publish_seconds",
+        ] {
+            let count = format!("emberlog_{stage}_count 1");
+            assert!(encoded.lines().any(|line| line == count), "{count}");
+        }
+        broker.shutdown().await.unwrap();
     }
 
     #[tokio::test]
