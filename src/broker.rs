@@ -22,7 +22,7 @@ use crate::{
     metrics::Metrics,
     model::{IndexedPosition, PartitionStatus, PendingRecord, RecordPosition, StoredRecord},
     query::QuerySpec,
-    wal::{WalError, WalSnapshot, WalWriter, scan_partition},
+    wal::{ScanStats, WalError, WalSnapshot, WalWriter, scan_partition_with_stats},
 };
 
 const MANIFEST_VERSION: u16 = 1;
@@ -289,8 +289,9 @@ impl Broker {
         let result = tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let mut records = Vec::with_capacity(limit.saturating_mul(2));
+            let mut stats = ScanStats::default();
             for snapshot in &snapshots {
-                records.extend(scan_partition(snapshot, &spec)?);
+                records.extend(scan_partition_with_stats(snapshot, &spec, &mut stats)?);
                 records
                     .sort_by_key(|record| (record.timestamp_ns, record.partition, record.offset));
                 if !direction.is_forward() {
@@ -298,13 +299,18 @@ impl Broker {
                 }
                 records.truncate(limit);
             }
-            Ok::<_, WalError>(records)
+            Ok::<_, WalError>((records, stats))
         })
         .await
         .map_err(|error| BrokerError::Query(error.to_string()))?;
 
         match result {
-            Ok(records) => {
+            Ok((records, stats)) => {
+                self.inner.metrics.add_query_scan(
+                    stats.frames,
+                    stats.segments_scanned,
+                    stats.segments_skipped,
+                );
                 self.inner.metrics.observe_query("ok");
                 Ok(records)
             }

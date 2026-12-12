@@ -227,6 +227,13 @@ impl WalWriter {
     }
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct ScanStats {
+    pub frames: u64,
+    pub segments_scanned: u64,
+    pub segments_skipped: u64,
+}
+
 /// Scans committed segment boundaries while retaining only the requested top-k records.
 ///
 /// # Errors
@@ -236,14 +243,23 @@ pub fn scan_partition(
     snapshot: &WalSnapshot,
     spec: &QuerySpec,
 ) -> Result<Vec<StoredRecord>, WalError> {
+    scan_partition_with_stats(snapshot, spec, &mut ScanStats::default())
+}
+
+pub(crate) fn scan_partition_with_stats(
+    snapshot: &WalSnapshot,
+    spec: &QuerySpec,
+    stats: &mut ScanStats,
+) -> Result<Vec<StoredRecord>, WalError> {
     let mut earliest = BinaryHeap::with_capacity(spec.limit.min(1_000));
     let mut latest = BinaryHeap::with_capacity(spec.limit.min(1_000));
 
-    for segment in snapshot
-        .segments
-        .iter()
-        .filter(|segment| segment.overlaps(spec))
-    {
+    for segment in &snapshot.segments {
+        if !segment.overlaps(spec) {
+            stats.segments_skipped += 1;
+            continue;
+        }
+        stats.segments_scanned += 1;
         let mut file = File::open(&segment.path)?;
         let mut position = 0_u64;
         while position < segment.committed_len {
@@ -255,6 +271,7 @@ pub fn scan_partition(
                     reason: "unexpected end before the committed boundary".to_owned(),
                 })?;
             position += frame_len;
+            stats.frames += 1;
 
             if spec.matches(&record) {
                 if spec.direction.is_forward() {

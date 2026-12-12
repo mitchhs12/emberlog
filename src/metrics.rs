@@ -13,6 +13,9 @@ pub struct Metrics {
     registry: Registry,
     pub ingest_requests_total: IntCounterVec,
     pub query_requests_total: IntCounterVec,
+    pub query_frames_scanned_total: IntCounter,
+    pub query_segments_scanned_total: IntCounter,
+    pub query_segments_skipped_total: IntCounter,
     pub backpressure_rejections_total: IntCounter,
     pub records_ingested_total: IntCounter,
     pub recovered_records_total: IntCounter,
@@ -42,6 +45,18 @@ impl Metrics {
         let query_requests_total = IntCounterVec::new(
             Opts::new("query_requests_total", "Query HTTP requests by status."),
             &["status"],
+        )?;
+        let query_frames_scanned_total = IntCounter::new(
+            "query_frames_scanned_total",
+            "WAL frames decoded by successful queries, including unmatched records.",
+        )?;
+        let query_segments_scanned_total = IntCounter::new(
+            "query_segments_scanned_total",
+            "WAL segments scanned by successful queries.",
+        )?;
+        let query_segments_skipped_total = IntCounter::new(
+            "query_segments_skipped_total",
+            "WAL segments skipped using timestamp bounds by successful queries.",
         )?;
         let backpressure_rejections_total = IntCounter::new(
             "backpressure_rejections_total",
@@ -93,23 +108,13 @@ impl Metrics {
             "Live-tail records skipped by subscribers that fell behind.",
         )?;
 
-        registry.register(Box::new(ingest_requests_total.clone()))?;
-        registry.register(Box::new(query_requests_total.clone()))?;
-        registry.register(Box::new(backpressure_rejections_total.clone()))?;
-        registry.register(Box::new(records_ingested_total.clone()))?;
-        registry.register(Box::new(recovered_records_total.clone()))?;
-        registry.register(Box::new(wal_bytes_written_total.clone()))?;
-        registry.register(Box::new(wal_fsync_duration_seconds.clone()))?;
-        registry.register(Box::new(writer_queue_depth.clone()))?;
-        registry.register(Box::new(partition_next_offset.clone()))?;
-        registry.register(Box::new(recovery_truncated_bytes_total.clone()))?;
-        registry.register(Box::new(tail_subscribers.clone()))?;
-        registry.register(Box::new(tail_lagged_total.clone()))?;
-
         let metrics = Self {
             registry,
             ingest_requests_total,
             query_requests_total,
+            query_frames_scanned_total,
+            query_segments_scanned_total,
+            query_segments_skipped_total,
             backpressure_rejections_total,
             records_ingested_total,
             recovered_records_total,
@@ -122,6 +127,8 @@ impl Metrics {
             tail_lagged_total,
         };
 
+        metrics.register_collectors()?;
+
         for partition in 0..partitions {
             let partition = u16::try_from(partition).unwrap_or(u16::MAX);
             metrics.set_queue_depth(partition, 0);
@@ -129,6 +136,26 @@ impl Metrics {
         }
 
         Ok(metrics)
+    }
+
+    fn register_collectors(&self) -> prometheus::Result<()> {
+        let registry = &self.registry;
+        registry.register(Box::new(self.ingest_requests_total.clone()))?;
+        registry.register(Box::new(self.query_requests_total.clone()))?;
+        registry.register(Box::new(self.query_frames_scanned_total.clone()))?;
+        registry.register(Box::new(self.query_segments_scanned_total.clone()))?;
+        registry.register(Box::new(self.query_segments_skipped_total.clone()))?;
+        registry.register(Box::new(self.backpressure_rejections_total.clone()))?;
+        registry.register(Box::new(self.records_ingested_total.clone()))?;
+        registry.register(Box::new(self.recovered_records_total.clone()))?;
+        registry.register(Box::new(self.wal_bytes_written_total.clone()))?;
+        registry.register(Box::new(self.wal_fsync_duration_seconds.clone()))?;
+        registry.register(Box::new(self.writer_queue_depth.clone()))?;
+        registry.register(Box::new(self.partition_next_offset.clone()))?;
+        registry.register(Box::new(self.recovery_truncated_bytes_total.clone()))?;
+        registry.register(Box::new(self.tail_subscribers.clone()))?;
+        registry.register(Box::new(self.tail_lagged_total.clone()))?;
+        Ok(())
     }
 
     /// Records one ingest request.
@@ -142,6 +169,13 @@ impl Metrics {
 
     pub fn observe_query(&self, status: &str) {
         self.query_requests_total.with_label_values(&[status]).inc();
+    }
+
+    /// Adds the totals across all partitions once per successful query.
+    pub fn add_query_scan(&self, frames: u64, scanned: u64, skipped: u64) {
+        self.query_frames_scanned_total.inc_by(frames);
+        self.query_segments_scanned_total.inc_by(scanned);
+        self.query_segments_skipped_total.inc_by(skipped);
     }
 
     pub fn inc_backpressure(&self) {
@@ -222,6 +256,7 @@ mod tests {
         metrics.add_ingested_records(3);
         metrics.add_recovered_records(2);
         metrics.observe_query("success");
+        metrics.add_query_scan(128, 4, 12);
         metrics.inc_backpressure();
         metrics.add_wal_bytes(512);
         metrics.observe_fsync(Duration::from_millis(2));
@@ -233,6 +268,9 @@ mod tests {
 
         let encoded = metrics.encode().unwrap();
         assert!(encoded.contains("emberlog_ingest_requests_total{status=\"success\"} 1"));
+        assert!(encoded.contains("emberlog_query_frames_scanned_total 128"));
+        assert!(encoded.contains("emberlog_query_segments_scanned_total 4"));
+        assert!(encoded.contains("emberlog_query_segments_skipped_total 12"));
         assert!(encoded.contains("emberlog_records_ingested_total 3"));
         assert!(encoded.contains("emberlog_recovered_records_total 2"));
         assert!(encoded.contains("emberlog_backpressure_rejections_total 1"));
