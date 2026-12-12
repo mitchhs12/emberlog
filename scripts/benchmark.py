@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -28,13 +29,13 @@ def read(*command):
     return subprocess.check_output(command, cwd=ROOT, text=True).strip()
 
 
-def source_hash():
+def source_hash(root=ROOT):
     """Identify the exact Rust inputs even when the report precedes its commit."""
     digest = hashlib.sha256()
     files = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
-    files.extend(sorted(str(p.relative_to(ROOT)) for p in (ROOT / "src").rglob("*.rs")))
+    files.extend(sorted(str(p.relative_to(root)) for p in (root / "src").rglob("*.rs")))
     for name in files:
-        digest.update(name.encode() + b"\0" + (ROOT / name).read_bytes() + b"\0")
+        digest.update(name.encode() + b"\0" + (root / name).read_bytes() + b"\0")
     return digest.hexdigest()
 
 
@@ -89,35 +90,20 @@ def offsets(address):
         connection.close()
 
 
-def run_trial(binary, batch, requests):
+@contextmanager
+def server(binary, data_dir=None, *options):
+    """Run an isolated loopback server and reap only that process on exit."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("EMBERLOG_")}
     env.update(RUST_LOG="emberlog=info", NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
     with tempfile.TemporaryDirectory(dir=ROOT, prefix=".emberlog-bench-") as work:
         log = Path(work) / "server.log"
         serve = [binary, "--json-logs", "serve", "--bind", "127.0.0.1:0",
-                 "--data-dir", Path(work) / "data", "--partitions", str(PARTITIONS)]
+                 "--data-dir", data_dir or Path(work) / "data",
+                 "--partitions", str(PARTITIONS), *options]
         with log.open("wb") as output:
             process = subprocess.Popen(serve, stdout=output, stderr=subprocess.STDOUT, env=env)
         try:
-            address = listen_address(process, log)
-            load = [binary, "load", "--url", f"http://{address}", "--json",
-                    "--batch-size", str(batch), "--line-bytes", str(LINE_BYTES),
-                    "--streams", str(STREAMS), "--concurrency", str(IN_FLIGHT)]
-
-            def measure(count):
-                command = load + ["--records", str(count * batch)]
-                return json.loads(subprocess.check_output(command, env=env, timeout=180))
-
-            measure(WARMUP)
-            before = offsets(address)
-            trial = measure(requests)
-            after = offsets(address)
-            delta = [end - start for start, end in zip(before, after)]
-            if (trial["requests"] != requests or trial["records"] != batch * requests
-                    or sum(before) != WARMUP * batch or sum(delta) != trial["records"]
-                    or min(delta) <= 0):
-                raise RuntimeError("partition offsets did not match the acknowledged writes")
-            trial["partition_record_counts"] = delta
+            yield listen_address(process, log), env
         finally:
             if process.poll() is None:
                 process.terminate()
@@ -129,6 +115,31 @@ def run_trial(binary, batch, requests):
                 raise
         if process.returncode:
             raise RuntimeError(f"broker exited with {process.returncode}")
+
+
+def load_command(binary, address, batch, requests):
+    return [binary, "load", "--url", f"http://{address}", "--json",
+            "--batch-size", str(batch), "--line-bytes", str(LINE_BYTES),
+            "--streams", str(STREAMS), "--concurrency", str(IN_FLIGHT),
+            "--records", str(requests * batch)]
+
+
+def run_trial(binary, batch, requests):
+    with server(binary) as (address, env):
+        def measure(count):
+            command = load_command(binary, address, batch, count)
+            return json.loads(subprocess.check_output(command, env=env, timeout=180))
+
+        measure(WARMUP)
+        before = offsets(address)
+        trial = measure(requests)
+        after = offsets(address)
+        delta = [end - start for start, end in zip(before, after)]
+        if (trial["requests"] != requests or trial["records"] != batch * requests
+                or sum(before) != WARMUP * batch or sum(delta) != trial["records"]
+                or min(delta) <= 0):
+            raise RuntimeError("partition offsets did not match the acknowledged writes")
+        trial["partition_record_counts"] = delta
         return trial
 
 

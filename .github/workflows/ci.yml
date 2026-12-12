@@ -55,5 +55,17 @@ jobs:
       - name: Smoke test both release workloads and verify partition offsets
         run: python3 scripts/benchmark.py --trials 1 --requests 100
 
+      - name: Exercise latest-10 reads and check scan work during the release workload
+        run: |
+          python3 scripts/benchmark_queries.py --trials 1 --requests 400 --reads 3 > results.json
+          python3 - <<'PY'
+          import json
+          with open("results.json") as report:
+              small, large = json.load(report)["trials"]
+          assert small["unrestricted"]["frames_scanned"] == small["history"]
+          assert large["unrestricted"]["frames_scanned"] <= large["history"] * 0.2
+          assert large["mixed"]["segments_skipped"] > 0
+          PY
+
       - name: Build container image
         run: docker build --tag emberlog:ci .
