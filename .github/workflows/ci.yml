@@ -47,5 +47,13 @@ jobs:
       - name: Build release binary
         run: cargo build --release --locked
 
+      - name: Verify acknowledged writes across a forced process restart
+        env:
+          EMBERLOG_BIN: ./target/release/emberlog
+        run: ./scripts/crash-demo.sh
+
+      - name: Smoke test both release workloads and verify partition offsets
+        run: python3 scripts/benchmark.py --trials 1 --requests 100
+
       - name: Build container image
         run: docker build --tag emberlog:ci .

@@ -2,8 +2,8 @@
 set -Eeuo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT="${EMBERLOG_CRASH_DEMO_PORT:-43101}"
-BASE_URL="http://127.0.0.1:${PORT}"
+PORT="${EMBERLOG_CRASH_DEMO_PORT:-0}"
+BASE_URL=""
 SERVER_PID=""
 PRODUCER_PID=""
 WORK_DIR=""
@@ -43,13 +43,15 @@ trap cleanup EXIT INT TERM
 case "${PORT}" in
   ''|*[!0-9]*) die "EMBERLOG_CRASH_DEMO_PORT must be a numeric TCP port" ;;
 esac
-(( PORT >= 1024 && PORT <= 65535 )) || die "EMBERLOG_CRASH_DEMO_PORT must be between 1024 and 65535"
+(( PORT == 0 || (PORT >= 1024 && PORT <= 65535) )) || die "use 0 or a port between 1024 and 65535"
 
-require cargo
 require curl
 require awk
+require python3
 require seq
 require tr
+export NO_PROXY=127.0.0.1
+export no_proxy=127.0.0.1
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/emberlog-crash-demo.XXXXXX")"
 touch "${WORK_DIR}/.emberlog-crash-demo-owned"
@@ -62,9 +64,14 @@ SECOND_LOG="${WORK_DIR}/after-restart.log"
 : >"${RESPONSES_FILE}"
 
 cd "${PROJECT_DIR}"
-printf 'Building EmberLog...\n'
-cargo build --quiet --locked
-BIN="${EMBERLOG_BIN:-${PROJECT_DIR}/target/debug/emberlog}"
+if [[ -n "${EMBERLOG_BIN:-}" ]]; then
+  BIN="${EMBERLOG_BIN}"
+else
+  require cargo
+  printf 'Building EmberLog...\n'
+  cargo build --quiet --locked
+  BIN="${CARGO_TARGET_DIR:-${PROJECT_DIR}/target}/debug/emberlog"
+fi
 [[ -x "${BIN}" ]] || die "EmberLog binary is not executable: ${BIN}"
 
 start_server() {
@@ -75,20 +82,25 @@ start_server() {
   EMBERLOG_SEGMENT_BYTES=65536 \
   EMBERLOG_BATCH_RECORDS=64 \
   RUST_LOG="emberlog=info" \
-    "${BIN}" serve >"${log_file}" 2>&1 &
+    "${BIN}" --json-logs serve >"${log_file}" 2>&1 &
   SERVER_PID=$!
 }
 
 wait_until_ready() {
-  local log_file=$1
+  local log_file=$1 bound_port
   for _ in $(seq 1 120); do
-    if curl --fail --silent --max-time 1 "${BASE_URL}/readyz" >/dev/null 2>&1; then
-      return 0
-    fi
     if ! kill -0 "${SERVER_PID}" 2>/dev/null; then
       printf '%s\n' 'EmberLog exited during startup:' >&2
       sed -n '1,180p' "${log_file}" >&2
       return 1
+    fi
+    # Read the port this process actually bound, including after restart.
+    bound_port="$(sed -n 's/.*"address":"127\.0\.0\.1:\([0-9][0-9]*\)".*/\1/p' "${log_file}")"
+    if [[ -n "${bound_port}" ]]; then
+      BASE_URL="http://127.0.0.1:${bound_port}"
+      if curl --fail --silent --max-time 1 "${BASE_URL}/readyz" >/dev/null 2>&1; then
+        return 0
+      fi
     fi
     sleep 0.05
   done
@@ -99,12 +111,15 @@ printf 'Starting EmberLog with a disposable WAL at %s...\n' "${DATA_DIR}"
 start_server "${FIRST_LOG}"
 wait_until_ready "${FIRST_LOG}" || die "first server did not become ready"
 
-PADDING="$(printf '%*s' 2048 '' | tr ' ' x)"
+# Eight streams exercise every partition. Each crosses a segment boundary
+# before the minimum acknowledgement count with the current routing function.
+PADDING="$(printf '%*s' 8192 '' | tr ' ' x)"
 produce_records() {
   local sequence id payload
   for sequence in $(seq 1 "${TOTAL_RECORDS}"); do
     id="crash-proof-$(printf '%04d' "${sequence}")"
-    payload="$(printf '{"records":[{"labels":{"demo":"crash","source":"proof"},"line":"%s %s"}]}' "${id}" "${PADDING}")"
+    payload="$(printf '{"records":[{"labels":{"demo":"crash","source":"proof-%d"},"line":"%s %s"}]}' \
+      "$((sequence % 8))" "${id}" "${PADDING}")"
     if ! curl --silent --show-error \
       --connect-timeout 1 --max-time 3 \
       -H 'content-type: application/json' \
@@ -154,23 +169,34 @@ printf 'Restarting against the same WAL...\n'
 start_server "${SECOND_LOG}"
 wait_until_ready "${SECOND_LOG}" || die "restarted server did not become ready"
 
-QUERY_RESPONSE="$(curl --fail-with-body --silent --show-error --get \
+curl --fail-with-body --silent --show-error --get \
   "${BASE_URL}/v1/records" \
   --data-urlencode 'selector={demo="crash"}' \
   --data-urlencode 'direction=forward' \
-  --data-urlencode 'limit=500')"
+  --data-urlencode 'limit=500' >"${WORK_DIR}/query.json"
 
-missing=0
-while IFS= read -r id; do
-  if [[ "${QUERY_RESPONSE}" != *"${id}"* ]]; then
-    printf 'Missing acknowledged record: %s\n' "${id}" >&2
-    missing=$((missing + 1))
-  fi
-done <"${ACKNOWLEDGED_FILE}"
+python3 - "${ACKNOWLEDGED_FILE}" "${WORK_DIR}/query.json" <<'PY'
+import json
+import sys
+from pathlib import Path
 
-(( missing == 0 )) || die "${missing} acknowledged record(s) were absent after restart"
-
-printf '\nPASS: all %s client-observed acknowledgements survived SIGKILL and restart.\n' "${acknowledged}"
+expected = set(Path(sys.argv[1]).read_text().splitlines())
+records = json.loads(Path(sys.argv[2]).read_text())["records"]
+seen = set()
+partitions = set()
+for record in records:
+    identifier, _, padding = record["line"].partition(" ")
+    if identifier in expected:
+        if padding != "x" * 8192:
+            raise SystemExit(f"Invalid payload for {identifier}")
+        seen.add(identifier)
+        partitions.add(record["partition"])
+if missing := expected - seen:
+    raise SystemExit(f"Missing after restart: {sorted(missing)}")
+if partitions != {0, 1, 2, 3}:
+    raise SystemExit(f"Expected acknowledged records in all four partitions, saw {partitions}")
+print(f"PASS: recovered {len(seen)}/{len(expected)} acknowledged records across all four partitions.")
+PY
 printf 'Complete but unacknowledged records may also be present; that is valid at-least-once behavior.\n'
 printf 'Partition status after recovery:\n'
 curl --fail-with-body --silent --show-error "${BASE_URL}/v1/partitions"

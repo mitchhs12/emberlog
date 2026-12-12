@@ -27,20 +27,22 @@ flowchart LR
     writer --> wal["Checksummed segmented WAL"]
     wal --> sync["Group commit and sync_data"]
     sync --> ack["Durable response"]
-    wal --> scan["Bounded range scan"]
+    sync --> scan["Bounded range scan"]
     scan --> query["JSON query response"]
     sync --> live["SSE live tail"]
 ```
 
 The native `POST /v1/records` endpoint accepts labeled records directly. `POST /loki/api/v1/push` translates Loki's JSON stream representation into the same internal pending-record model. The label set determines the partition, so records in one stream retain partition order.
 
-A broker-wide request can touch several partitions. The API waits for every involved partition to report a successful group commit, but those commits are not a distributed transaction. A failure can therefore leave a request partially durable; retrying the request is safe only with the expectation that duplicates are possible.
+A single request can touch several partitions. A successful response waits for every participating partition to report a successful group commit. Once writers receive their work, a failure can leave only part of the request durable. Retrying that request can create duplicates.
 
 ## Concurrency and backpressure
 
 Each partition owns a bounded command queue and a dedicated OS writer thread. The writer is the sole owner of the active WAL state, which avoids sharing a mutable file or holding an asynchronous lock during disk I/O.
 
-The queue capacity, maximum group size, and maximum group delay are configurable. When a queue has no capacity, the API rejects work rather than growing memory without a bound. Request body size, line size, label count, records per request, query limit, and live-tail fan-out are also bounded.
+The broker reserves one slot in every target queue before dispatch. If a later queue is full, it drops all earlier reservations and rejects the request. The [two-partition admission test](../src/broker.rs) checks that a retry can start at offset zero on both partitions.
+
+The queue capacity, group size target and collection window are configurable. A writer takes whole commands, so the final command can push a group past the record target. The collection window limits how long to wait for more work. It does not bound disk latency. Request body size, line size, label count, records per request, query limit and live-tail fan-out are also bounded.
 
 “Bounded” applies to request processing, queues, live-tail buffering, and response size. Stored history lives on disk and is not loaded wholesale into memory.
 
@@ -97,7 +99,7 @@ Recovery rebuilds compact per-segment metadata, including offset and timestamp b
 
 `GET /v1/records` supports equality label selectors, timestamp bounds, an optional line substring, direction, and a bounded limit. `GET /loki/api/v1/query_range` exposes the corresponding Loki-shaped range API. This is deliberately not full LogQL: regex matchers, parsers, aggregations, and pipelines are unsupported.
 
-Queries snapshot partition metadata, skip segments whose timestamp ranges cannot overlap, scan candidate WAL frames, and merge bounded results. This favors a simple, trustworthy storage path over a complex persistent inverted index.
+Up to four queries can execute at once. A query snapshots the committed segment boundaries for each partition, then visits those partitions sequentially on a blocking worker. It skips segments outside the time range. Within each partition, a heap retains only the requested earliest or latest matches. The broker merges the partial results by timestamp, partition and offset, trimming back to the requested limit after each partition. This bounds retained records but a broad time range can still require a full scan.
 
 `GET /v1/tail` streams committed matching records as server-sent events. A slow consumer can lag beyond the bounded broadcast buffer; the server does not let one tail connection block durable ingestion.
 

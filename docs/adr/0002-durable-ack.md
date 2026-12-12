@@ -13,9 +13,9 @@ Loki push requests and EmberLog record requests may contain streams that map to 
 
 Each partition has one bounded command queue and one writer that owns its WAL. The writer may combine queued records into a group commit. It serializes complete frames, writes them to the active segment, calls `sync_data`, and only then resolves the corresponding acknowledgements.
 
-An HTTP request succeeds only after every partition involved in that request reports a successful durable commit. If a queue is full, the API applies backpressure instead of allowing memory to grow without a bound.
+The broker reserves capacity on all participating queues before dispatch. A full queue releases all reservations for that request and returns an overload response. Once dispatched, each writer commits independently. The HTTP request succeeds only after every participating writer reports a successful durable commit.
 
-This guarantee covers process crashes while the data directory remains available. It is not a claim about replicated durability or every possible storage-device failure.
+The wire response calls the boundary `fsync`. Writers use Rust’s `File::sync_data` on the active segment. The guarantee covers process crashes while the data directory remains available. Power loss and storage-device failure are outside this model.
 
 ## Consequences
 
@@ -26,6 +26,8 @@ This guarantee covers process crashes while the data directory remains available
 - A client that retries after a timeout may create duplicates, including when the original record became durable but its response was lost.
 - EmberLog therefore offers at-least-once retry semantics, not exactly-once delivery.
 - Recovery may expose a complete record for which the client never observed success. This is valid and must not be discarded merely because it was unacknowledged.
+
+The [forced restart demo](../../scripts/crash-demo.sh) tracks successful responses on the client and checks the recovered payloads across all four partitions. The [HTTP tests](../../tests/http_api.rs) separately cover graceful shutdown, restart and live tail delivery.
 
 ## Alternatives considered
 

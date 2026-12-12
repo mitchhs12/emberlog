@@ -8,12 +8,13 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 use emberlog::{
     AppState, Broker, ServerConfig,
-    model::{AppendRecord, AppendRequest, now_ns},
+    config::{DEFAULT_MAX_LINE_BYTES, DEFAULT_MAX_RECORDS_PER_REQUEST},
+    model::{AppendRecord, AppendRequest, RecordPosition, now_ns},
     query::Direction,
     router,
 };
-use futures_util::StreamExt;
-use reqwest::{Client, Response};
+use futures_util::{StreamExt, TryStreamExt};
+use reqwest::{Client, Response, StatusCode};
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
 
@@ -121,6 +122,14 @@ struct LoadArgs {
     /// Number of distinct label sets used by the workload.
     #[arg(long, default_value_t = 16)]
     streams: usize,
+
+    /// Pad each synthetic log line to this many ASCII bytes, excluding labels and JSON.
+    #[arg(long)]
+    line_bytes: Option<usize>,
+
+    /// Emit the measured workload as one JSON object.
+    #[arg(long)]
+    json: bool,
 }
 
 #[tokio::main]
@@ -163,7 +172,8 @@ async fn serve(config: ServerConfig) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(config.bind)
         .await
         .with_context(|| format!("failed to bind {}", config.bind))?;
-    info!(address = %config.bind, "EmberLog is ready");
+    // Port zero asks the OS for a free port. Report the socket we actually own.
+    info!(address = %listener.local_addr()?, "EmberLog is ready");
 
     let server_result = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
@@ -285,11 +295,67 @@ async fn tail(args: TailArgs) -> Result<()> {
     Ok(())
 }
 
-async fn load(args: LoadArgs) -> Result<()> {
+#[derive(serde::Deserialize)]
+struct LoadAck {
+    accepted: usize,
+    durability: String,
+    positions: Vec<RecordPosition>,
+}
+
+impl LoadAck {
+    fn verify(&self, count: usize) -> Result<()> {
+        anyhow::ensure!(
+            self.accepted == count && self.positions.len() == count && self.durability == "fsync",
+            "expected {count} durable positions, got {} accepted, {} positions and durability {}",
+            self.accepted,
+            self.positions.len(),
+            self.durability
+        );
+        Ok(())
+    }
+}
+
+fn load_record(
+    sequence: usize,
+    streams: usize,
+    timestamp_ns: i64,
+    width: Option<usize>,
+) -> AppendRecord {
+    let mut line = format!("load record sequence={sequence}");
+    if let Some(bytes) = width {
+        line.extend(std::iter::repeat_n('x', bytes.saturating_sub(line.len())));
+    }
+    AppendRecord {
+        timestamp_ns: Some(timestamp_ns),
+        labels: BTreeMap::from([
+            ("service".to_owned(), format!("load-{}", sequence % streams)),
+            ("source".to_owned(), "emberlog-load".to_owned()),
+        ]),
+        line,
+    }
+}
+
+fn validate_workload(args: &LoadArgs) -> Result<u32> {
     if args.records == 0 || args.batch_size == 0 || args.concurrency == 0 || args.streams == 0 {
         bail!("records, batch-size, concurrency, and streams must all be greater than zero");
     }
+    let total = u32::try_from(args.records)
+        .context("load generator accepts at most 4,294,967,295 records per run")?;
+    if args.batch_size > DEFAULT_MAX_RECORDS_PER_REQUEST {
+        bail!("batch-size cannot exceed {DEFAULT_MAX_RECORDS_PER_REQUEST} records");
+    }
+    if let Some(bytes) = args.line_bytes {
+        let minimum = format!("load record sequence={}", total - 1).len();
+        if !(minimum..=DEFAULT_MAX_LINE_BYTES).contains(&bytes) {
+            bail!("line-bytes must be between {minimum} and {DEFAULT_MAX_LINE_BYTES}");
+        }
+    }
 
+    Ok(total)
+}
+
+async fn load(args: LoadArgs) -> Result<()> {
+    let total = validate_workload(&args)?;
     let client = Client::new();
     let url = endpoint(&args.url, "/v1/records");
     let batches = args.records.div_ceil(args.batch_size);
@@ -306,17 +372,9 @@ async fn load(args: LoadArgs) -> Result<()> {
             let records = (0..count)
                 .map(|within_batch| {
                     let sequence = first + within_batch;
-                    AppendRecord {
-                        timestamp_ns: Some(
-                            base_timestamp
-                                .saturating_add(i64::try_from(sequence).unwrap_or(i64::MAX)),
-                        ),
-                        labels: BTreeMap::from([
-                            ("service".to_owned(), format!("load-{}", sequence % streams)),
-                            ("source".to_owned(), "emberlog-load".to_owned()),
-                        ]),
-                        line: format!("load record sequence={sequence}"),
-                    }
+                    let timestamp =
+                        base_timestamp.saturating_add(i64::try_from(sequence).unwrap_or(i64::MAX));
+                    load_record(sequence, streams, timestamp, args.line_bytes)
                 })
                 .collect();
             let response = client
@@ -325,27 +383,52 @@ async fn load(args: LoadArgs) -> Result<()> {
                 .send()
                 .await
                 .context("load request failed")?;
-            require_success(response).await?;
+            let response = require_success(response).await?;
+            anyhow::ensure!(
+                response.status() == StatusCode::CREATED,
+                "expected HTTP 201"
+            );
+            // Include the entire acknowledgement in latency and allow connection reuse.
+            response.json::<LoadAck>().await?.verify(count)?;
             Ok::<_, anyhow::Error>((count, request_started.elapsed()))
         }
     }))
     .buffer_unordered(args.concurrency)
-    .collect::<Vec<_>>()
-    .await;
+    .try_collect::<Vec<_>>()
+    .await?;
 
     let elapsed = started.elapsed();
     let mut accepted = 0_usize;
     let mut latencies = Vec::with_capacity(batches);
-    for result in requests {
-        let (count, latency) = result?;
+    for (count, latency) in requests {
         accepted += count;
         latencies.push(latency);
     }
     latencies.sort_unstable();
 
-    let accepted_for_rate = u32::try_from(accepted)
-        .context("load generator accepts at most 4,294,967,295 records per run")?;
-    let throughput = f64::from(accepted_for_rate) / elapsed.as_secs_f64();
+    anyhow::ensure!(accepted == args.records, "incomplete load run");
+    let throughput = f64::from(total) / elapsed.as_secs_f64();
+    if args.json {
+        println!(
+            "{}",
+            serde_json::json!({
+                "records": accepted,
+                "requests": latencies.len(),
+                "batch_size": args.batch_size,
+                "concurrency": args.concurrency,
+                "streams": args.streams,
+                "line_bytes": args.line_bytes,
+                "elapsed_seconds": elapsed.as_secs_f64(),
+                "records_per_second": throughput,
+                "request_latency_ms": {
+                    "p50": percentile(&latencies, 50).as_secs_f64() * 1_000.0,
+                    "p95": percentile(&latencies, 95).as_secs_f64() * 1_000.0,
+                    "p99": percentile(&latencies, 99).as_secs_f64() * 1_000.0,
+                }
+            })
+        );
+        return Ok(());
+    }
     println!("EmberLog durable ingestion workload");
     println!("  records:       {accepted}");
     println!("  batches:       {}", latencies.len());
@@ -410,8 +493,9 @@ fn percentile(sorted: &[Duration], percentile: usize) -> Duration {
     if sorted.is_empty() {
         return Duration::ZERO;
     }
-    let index = (sorted.len() - 1) * percentile / 100;
-    sorted[index]
+    // Nearest rank, including the slowest request in small p99 samples.
+    let rank = sorted.len().saturating_mul(percentile).div_ceil(100);
+    sorted[rank.saturating_sub(1)]
 }
 
 fn format_duration(duration: Duration) -> String {
@@ -419,5 +503,47 @@ fn format_duration(duration: Duration) -> String {
         format!("{:.2} ms", duration.as_secs_f64() * 1_000.0)
     } else {
         format!("{} us", duration.as_micros())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn request_percentiles_use_nearest_rank() {
+        let samples: Vec<_> = (1..=101).map(Duration::from_millis).collect();
+        assert_eq!(percentile(&samples, 50), Duration::from_millis(51));
+        assert_eq!(percentile(&samples, 95), Duration::from_millis(96));
+        assert_eq!(percentile(&samples[..10], 99), Duration::from_millis(10));
+    }
+
+    #[test]
+    fn synthetic_lines_have_a_fixed_size_and_rotate_streams() {
+        let first = load_record(0, 4, 1, Some(128));
+        let last = load_record(99_999, 4, 2, Some(128));
+        assert_eq!(first.line.len(), 128);
+        assert_eq!(last.line.len(), 128);
+        assert_eq!(last.labels["service"], "load-3");
+        assert_ne!(first.line, last.line);
+    }
+
+    #[test]
+    fn partial_or_unconfirmed_writes_do_not_count_as_success() {
+        let mut ack = LoadAck {
+            accepted: 1,
+            positions: vec![RecordPosition {
+                partition: 0,
+                offset: 0,
+            }],
+            durability: "fsync".to_owned(),
+        };
+        assert!(ack.verify(1).is_ok());
+        assert!(ack.verify(2).is_err());
+        ack.accepted = 2;
+        assert!(ack.verify(2).is_err());
+        ack.accepted = 1;
+        ack.durability = "queued".to_owned();
+        assert!(ack.verify(1).is_err());
     }
 }

@@ -617,6 +617,60 @@ mod tests {
     }
 
     #[test]
+    fn recovery_reuses_the_offset_of_a_torn_payload() {
+        let directory = tempdir().unwrap();
+        let (mut writer, _) = WalWriter::open(directory.path(), 0, 64 * 1024).unwrap();
+        writer.append(pending("acknowledged", 1)).unwrap();
+        writer.sync().unwrap();
+        let segment = writer.snapshot().segments[0].clone();
+        writer.append(pending("interrupted", 2)).unwrap();
+        drop(writer);
+
+        // A whole header and a partial payload made it to disk.
+        let file = OpenOptions::new().write(true).open(&segment.path).unwrap();
+        let fragment = FRAME_HEADER_LEN as u64 + 3;
+        file.set_len(segment.committed_len + fragment).unwrap();
+        drop(file);
+
+        let (mut recovered, report) = WalWriter::open(directory.path(), 0, 64 * 1024).unwrap();
+        assert_eq!(report.truncated_bytes, fragment);
+        assert_eq!(report.recovered_records, 1);
+        let (replacement, _) = recovered.append(pending("replacement", 3)).unwrap();
+        assert_eq!(replacement.offset, 1);
+        recovered.sync().unwrap();
+        drop(recovered);
+        let (_, second) = WalWriter::open(directory.path(), 0, 64 * 1024).unwrap();
+        assert_eq!(second.truncated_bytes, 0);
+        assert_eq!(second.recovered_records, 2);
+    }
+
+    #[test]
+    fn recovery_never_repairs_an_incomplete_closed_segment() {
+        let directory = tempdir().unwrap();
+        let (mut writer, _) = WalWriter::open(directory.path(), 0, 200).unwrap();
+        writer.append(pending("x".repeat(100), 1)).unwrap();
+        writer.append(pending("y".repeat(100), 2)).unwrap();
+        writer.sync().unwrap();
+        let segments = writer.snapshot().segments;
+        assert_eq!(segments.len(), 2);
+        drop(writer);
+
+        let path = &segments[0].path;
+        let damaged_len = segments[0].committed_len - 1;
+        OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_len(damaged_len)
+            .unwrap();
+        assert!(matches!(
+            WalWriter::open(directory.path(), 0, 200),
+            Err(WalError::Corruption { .. })
+        ));
+        assert_eq!(fs::metadata(path).unwrap().len(), damaged_len);
+    }
+
+    #[test]
     fn recovery_rejects_checksum_corruption() {
         let directory = tempdir().unwrap();
         let (mut writer, _) = WalWriter::open(directory.path(), 0, 64 * 1024).unwrap();

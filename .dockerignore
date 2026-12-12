@@ -2,6 +2,8 @@
 .github
 target
 data
+.emberlog-bench-*
+results.json
 coverage
 docs
 scripts

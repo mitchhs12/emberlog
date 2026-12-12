@@ -6,6 +6,8 @@
 
 # Runtime state
 /data/
+/.emberlog-bench-*/
+/results.json
 *.log
 
 # Local environment and credential files
@@ -28,3 +30,5 @@
 .DS_Store
 .idea/
 .vscode/
+__pycache__/
+*.pyc

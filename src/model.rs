@@ -48,7 +48,7 @@ pub struct StoredRecord {
     pub line: String,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RecordPosition {
     pub partition: u16,
     pub offset: u64,

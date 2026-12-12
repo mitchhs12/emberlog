@@ -675,21 +675,24 @@ mod tests {
         assert!(error.to_string().contains("created with 4 partitions"));
     }
 
-    #[tokio::test]
-    async fn a_full_partition_queue_returns_backpressure_without_enqueuing() {
-        let directory = tempfile::tempdir().unwrap();
-        let config = ServerConfig {
+    fn small_queues(directory: &tempfile::TempDir, partitions: usize) -> ServerConfig {
+        ServerConfig {
             bind: "127.0.0.1:0".parse::<SocketAddr>().unwrap(),
             data_dir: directory.path().to_path_buf(),
-            partitions: 1,
+            partitions,
             segment_max_bytes: 64 * 1024,
             queue_capacity: 1,
             batch_max_records: 32,
             batch_delay_ms: 0,
             max_body_bytes: 1024 * 1024,
             tail_capacity: 32,
-        };
-        let broker = Broker::open(&config).unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_full_partition_queue_returns_backpressure_without_enqueuing() {
+        let directory = tempfile::tempdir().unwrap();
+        let broker = Broker::open(&small_queues(&directory, 1)).unwrap();
         let held_capacity = broker.inner.partitions[0]
             .sender
             .clone()
@@ -708,6 +711,39 @@ mod tests {
         assert_eq!(broker.partition_statuses()[0].next_offset, 0);
 
         drop(held_capacity);
+        broker.shutdown().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn overload_on_the_second_partition_releases_the_first_reservation() {
+        let directory = tempfile::tempdir().unwrap();
+        let broker = Broker::open(&small_queues(&directory, 2)).unwrap();
+        let records: Vec<_> = [1, 0]
+            .into_iter()
+            .map(|partition| {
+                let labels = (0..64)
+                    .map(|n| BTreeMap::from([("stream".to_owned(), n.to_string())]))
+                    .find(|labels| stable_partition(labels, 2) == partition)
+                    .unwrap();
+                PendingRecord {
+                    timestamp_ns: 1,
+                    labels,
+                    line: "batch".to_owned(),
+                }
+            })
+            .collect();
+        // The broker reserves queues in partition order, regardless of request order.
+        let held = broker.inner.partitions[1].sender.try_reserve().unwrap();
+        assert!(matches!(
+            broker.append(records.clone()).await,
+            Err(BrokerError::Overloaded)
+        ));
+        assert_eq!(broker.inner.partitions[0].sender.capacity(), 1);
+        drop(held);
+        let positions = broker.append(records).await.unwrap();
+        // A retry starts at zero in *both* partitions and returns positions in input order.
+        assert_eq!((positions[0].partition, positions[0].offset), (1, 0));
+        assert_eq!((positions[1].partition, positions[1].offset), (0, 0));
         broker.shutdown().await.unwrap();
     }
 }

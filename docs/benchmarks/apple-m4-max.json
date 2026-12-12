@@ -1,0 +1,278 @@
+{
+  "utc": "2026-12-12T21:18:27+00:00",
+  "host": {
+    "os": "macOS 27.2.1",
+    "arch": "arm64",
+    "logical_cpus": 14,
+    "cpu": "Apple M4 Max",
+    "memory_bytes": 38654705664,
+    "filesystem": "apfs"
+  },
+  "rustc": "rustc 1.91.1 (ed61e7d7e 2025-11-07)",
+  "profile": "release",
+  "source_sha256": "4d107244fb85b8e6fa6ab6f127265262e2302fe43bff4c5bd39bdfbf0dfa15e2",
+  "partitions": 4,
+  "warmup_requests": 100,
+  "trials": [
+    {
+      "batch_size": 1,
+      "concurrency": 8,
+      "elapsed_seconds": 5.2845805,
+      "line_bytes": 128,
+      "records": 2000,
+      "records_per_second": 378.45955795355945,
+      "request_latency_ms": {
+        "p50": 21.140292000000002,
+        "p95": 30.942708999999997,
+        "p99": 35.006583
+      },
+      "requests": 2000,
+      "streams": 64,
+      "partition_record_counts": [
+        438,
+        438,
+        562,
+        562
+      ]
+    },
+    {
+      "batch_size": 100,
+      "concurrency": 8,
+      "elapsed_seconds": 5.230059041,
+      "line_bytes": 128,
+      "records": 200000,
+      "records_per_second": 38240.48608861584,
+      "request_latency_ms": {
+        "p50": 20.8795,
+        "p95": 26.938958999999997,
+        "p99": 31.675416
+      },
+      "requests": 2000,
+      "streams": 64,
+      "partition_record_counts": [
+        43750,
+        43750,
+        56250,
+        56250
+      ]
+    },
+    {
+      "batch_size": 100,
+      "concurrency": 8,
+      "elapsed_seconds": 5.518690208,
+      "line_bytes": 128,
+      "records": 200000,
+      "records_per_second": 36240.48324185259,
+      "request_latency_ms": {
+        "p50": 21.786375,
+        "p95": 29.874000000000002,
+        "p99": 34.081374999999994
+      },
+      "requests": 2000,
+      "streams": 64,
+      "partition_record_counts": [
+        43750,
+        43750,
+        56250,
+        56250
+      ]
+    },
+    {
+      "batch_size": 1,
+      "concurrency": 8,
+      "elapsed_seconds": 5.4991275,
+      "line_bytes": 128,
+      "records": 2000,
+      "records_per_second": 363.69405873931817,
+      "request_latency_ms": {
+        "p50": 21.245791999999998,
+        "p95": 34.075709,
+        "p99": 41.798
+      },
+      "requests": 2000,
+      "streams": 64,
+      "partition_record_counts": [
+        438,
+        438,
+        562,
+        562
+      ]
+    },
+    {
+      "batch_size": 1,
+      "concurrency": 8,
+      "elapsed_seconds": 5.605058167,
+      "line_bytes": 128,
+      "records": 2000,
+      "records_per_second": 356.82056107375985,
+      "request_latency_ms": {
+        "p50": 20.331208,
+        "p95": 38.833417000000004,
+        "p99": 51.654375
+      },
+      "requests": 2000,
+      "streams": 64,
+      "partition_record_counts": [
+        438,
+        438,
+        562,
+        562
+      ]
+    },
+    {
+      "batch_size": 100,
+      "concurrency": 8,
+      "elapsed_seconds": 6.710951416,
+      "line_bytes": 128,
+      "records": 200000,
+      "records_per_second": 29802.033661451856,
+      "request_latency_ms": {
+        "p50": 22.683124999999997,
+        "p95": 35.020541,
+        "p99": 46.731583
+      },
+      "requests": 2000,
+      "streams": 64,
+      "partition_record_counts": [
+        43750,
+        43750,
+        56250,
+        56250
+      ]
+    },
+    {
+      "batch_size": 100,
+      "concurrency": 8,
+      "elapsed_seconds": 5.434404084,
+      "line_bytes": 128,
+      "records": 200000,
+      "records_per_second": 36802.56324494548,
+      "request_latency_ms": {
+        "p50": 21.642708,
+        "p95": 25.841040999999997,
+        "p99": 29.90925
+      },
+      "requests": 2000,
+      "streams": 64,
+      "partition_record_counts": [
+        43750,
+        43750,
+        56250,
+        56250
+      ]
+    },
+    {
+      "batch_size": 1,
+      "concurrency": 8,
+      "elapsed_seconds": 5.72255375,
+      "line_bytes": 128,
+      "records": 2000,
+      "records_per_second": 349.494314492022,
+      "request_latency_ms": {
+        "p50": 20.112499999999997,
+        "p95": 30.103791,
+        "p99": 53.886958
+      },
+      "requests": 2000,
+      "streams": 64,
+      "partition_record_counts": [
+        438,
+        438,
+        562,
+        562
+      ]
+    },
+    {
+      "batch_size": 1,
+      "concurrency": 8,
+      "elapsed_seconds": 5.530262084,
+      "line_bytes": 128,
+      "records": 2000,
+      "records_per_second": 361.64651324325916,
+      "request_latency_ms": {
+        "p50": 21.0785,
+        "p95": 35.859875,
+        "p99": 45.384875
+      },
+      "requests": 2000,
+      "streams": 64,
+      "partition_record_counts": [
+        438,
+        438,
+        562,
+        562
+      ]
+    },
+    {
+      "batch_size": 100,
+      "concurrency": 8,
+      "elapsed_seconds": 5.969105375,
+      "line_bytes": 128,
+      "records": 200000,
+      "records_per_second": 33505.8584888862,
+      "request_latency_ms": {
+        "p50": 22.147541999999998,
+        "p95": 34.256750000000004,
+        "p99": 49.650833
+      },
+      "requests": 2000,
+      "streams": 64,
+      "partition_record_counts": [
+        43750,
+        43750,
+        56250,
+        56250
+      ]
+    }
+  ],
+  "summary_by_batch_size": {
+    "1": {
+      "records_per_second": {
+        "min": 349.494314492022,
+        "median": 361.64651324325916,
+        "max": 378.45955795355945
+      },
+      "request_latency_ms": {
+        "p50": {
+          "min": 20.112499999999997,
+          "median": 21.0785,
+          "max": 21.245791999999998
+        },
+        "p95": {
+          "min": 30.103791,
+          "median": 34.075709,
+          "max": 38.833417000000004
+        },
+        "p99": {
+          "min": 35.006583,
+          "median": 45.384875,
+          "max": 53.886958
+        }
+      }
+    },
+    "100": {
+      "records_per_second": {
+        "min": 29802.033661451856,
+        "median": 36240.48324185259,
+        "max": 38240.48608861584
+      },
+      "request_latency_ms": {
+        "p50": {
+          "min": 20.8795,
+          "median": 21.786375,
+          "max": 22.683124999999997
+        },
+        "p95": {
+          "min": 25.841040999999997,
+          "median": 29.874000000000002,
+          "max": 35.020541
+        },
+        "p99": {
+          "min": 29.90925,
+          "median": 34.081374999999994,
+          "max": 49.650833
+        }
+      }
+    }
+  }
+}
