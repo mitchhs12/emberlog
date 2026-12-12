@@ -38,7 +38,8 @@ def build(work, revisions):
             name = read("git", "rev-parse", "--verify", "--end-of-options", revision + "^{commit}")
             root = work / name
             root.mkdir()
-            target = root / "target"
+            # Keep Cargo's build cache separate from the disposable seed WALs.
+            target = current_target / "query-bench" / name
             archive = subprocess.check_output(
                 ["git", "archive", name, "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "src"],
                 cwd=ROOT)
@@ -211,7 +212,8 @@ def main():
                           f"read {row['unrestricted']['p50_ms']:.2f} ms  "
                           f"mixed {row['mixed']['p50_ms']:.2f} ms  "
                           f"append p99 {row['mixed']['append_p99_ms']:.2f} ms", file=sys.stderr)
-    print(json.dumps(report, indent=2))
+        # Publish completed measurements even if temporary directory cleanup fails.
+        print(json.dumps(report, indent=2), flush=True)
 
 
 if __name__ == "__main__":
