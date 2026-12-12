@@ -1,0 +1,1437 @@
+{
+  "utc": "2026-12-12T21:51:41+00:00",
+  "host": {
+    "os": "macOS 27.2.1",
+    "arch": "arm64",
+    "logical_cpus": 14,
+    "cpu": "Apple M4 Max",
+    "memory_bytes": 38654705664,
+    "filesystem": "apfs"
+  },
+  "rustc": "rustc 1.91.1 (ed61e7d7e 2025-11-07)",
+  "profile": "release",
+  "partitions": 4,
+  "segment_bytes": 1048576,
+  "streams": 64,
+  "line_bytes": 128,
+  "append_concurrency": 8,
+  "requests": 2000,
+  "mixed_read_interval_s": 0.2,
+  "trials": [
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.396458,
+        "p95_ms": 11.705
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.30275,
+        "p95_ms": 10.771875
+      },
+      "mixed": {
+        "reads": 27,
+        "frames_scanned": 10985.407407407407,
+        "segments_scanned": 4.444444444444445,
+        "segments_skipped": 0.0,
+        "p50_ms": 20.073125,
+        "p95_ms": 32.724916,
+        "append_p99_ms": 34.736833000000004,
+        "records_per_second": 379.1790897759615,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 33.814167,
+        "records_per_second": 389.11957464561056,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 10000,
+      "build": "223f7042ba814371b43c826552ad1b9cad7bb911",
+      "trial": 1
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.569667,
+        "p95_ms": 10.963583
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 9.946625,
+        "p95_ms": 10.431417
+      },
+      "mixed": {
+        "reads": 26,
+        "frames_scanned": 9739.23076923077,
+        "segments_scanned": 4.076923076923077,
+        "segments_skipped": 0.38461538461538464,
+        "p50_ms": 18.875959,
+        "p95_ms": 25.695375,
+        "append_p99_ms": 34.013124999999995,
+        "records_per_second": 391.9890312578743,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 33.015375,
+        "records_per_second": 403.13091284833695,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 10000,
+      "build": "2ed753ffa0f660e11e254c68218222522b77d61a",
+      "trial": 1
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.784,
+        "p95_ms": 11.500916
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.347458,
+        "p95_ms": 10.862208
+      },
+      "mixed": {
+        "reads": 28,
+        "frames_scanned": 9639.535714285714,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.42857142857142855,
+        "p50_ms": 20.646875,
+        "p95_ms": 36.459709,
+        "append_p99_ms": 44.760709000000006,
+        "records_per_second": 353.71229006954513,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 36.028583000000005,
+        "records_per_second": 377.99582954819886,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 10000,
+      "build": "current",
+      "trial": 1
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.476375,
+        "p95_ms": 10.996042
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.390167,
+        "p95_ms": 10.591125
+      },
+      "mixed": {
+        "reads": 25,
+        "frames_scanned": 9690.72,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.4,
+        "p50_ms": 18.549583,
+        "p95_ms": 32.065625,
+        "append_p99_ms": 33.084291,
+        "records_per_second": 399.0588894445507,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 50.865083,
+        "records_per_second": 334.4203364275875,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 10000,
+      "build": "current",
+      "trial": 2
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.763625,
+        "p95_ms": 10.98275
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.211667,
+        "p95_ms": 10.700417
+      },
+      "mixed": {
+        "reads": 26,
+        "frames_scanned": 9694.615384615385,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.38461538461538464,
+        "p50_ms": 17.174459,
+        "p95_ms": 25.232709,
+        "append_p99_ms": 35.844666,
+        "records_per_second": 383.42116593631727,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 33.018334,
+        "records_per_second": 398.77771965091824,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 10000,
+      "build": "2ed753ffa0f660e11e254c68218222522b77d61a",
+      "trial": 2
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.943125,
+        "p95_ms": 11.933709
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.704916,
+        "p95_ms": 11.19975
+      },
+      "mixed": {
+        "reads": 28,
+        "frames_scanned": 10932.25,
+        "segments_scanned": 4.392857142857143,
+        "segments_skipped": 0.0,
+        "p50_ms": 22.232667,
+        "p95_ms": 115.748584,
+        "append_p99_ms": 88.687083,
+        "records_per_second": 359.9994771007595,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 33.954499999999996,
+        "records_per_second": 398.1378528857334,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 10000,
+      "build": "223f7042ba814371b43c826552ad1b9cad7bb911",
+      "trial": 2
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.590542,
+        "p95_ms": 10.958
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.325583,
+        "p95_ms": 11.129125
+      },
+      "mixed": {
+        "reads": 25,
+        "frames_scanned": 10984.0,
+        "segments_scanned": 4.4,
+        "segments_skipped": 0.0,
+        "p50_ms": 20.74825,
+        "p95_ms": 29.211416,
+        "append_p99_ms": 34.013166999999996,
+        "records_per_second": 400.8451586075668,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 53.389375,
+        "records_per_second": 323.2437684909537,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 10000,
+      "build": "223f7042ba814371b43c826552ad1b9cad7bb911",
+      "trial": 3
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.401833,
+        "p95_ms": 10.996458
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.56375,
+        "p95_ms": 11.377792
+      },
+      "mixed": {
+        "reads": 25,
+        "frames_scanned": 9701.64,
+        "segments_scanned": 4.08,
+        "segments_skipped": 0.4,
+        "p50_ms": 18.414625,
+        "p95_ms": 25.286958,
+        "append_p99_ms": 32.072666,
+        "records_per_second": 413.4482270923577,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 170.13841599999998,
+        "records_per_second": 348.686334043295,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 10000,
+      "build": "2ed753ffa0f660e11e254c68218222522b77d61a",
+      "trial": 3
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.334167,
+        "p95_ms": 11.186125
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.163,
+        "p95_ms": 10.5145
+      },
+      "mixed": {
+        "reads": 26,
+        "frames_scanned": 9497.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.46153846153846156,
+        "p50_ms": 19.199,
+        "p95_ms": 34.023833,
+        "append_p99_ms": 33.939042,
+        "records_per_second": 392.97455155514524,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 33.85,
+        "records_per_second": 403.23488468344107,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 10000,
+      "build": "current",
+      "trial": 3
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.428417,
+        "p95_ms": 11.479042
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.242208,
+        "p95_ms": 10.55275
+      },
+      "mixed": {
+        "reads": 27,
+        "frames_scanned": 9573.851851851852,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.4444444444444444,
+        "p50_ms": 18.204625,
+        "p95_ms": 422.204,
+        "append_p99_ms": 44.797167,
+        "records_per_second": 346.90188501154165,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 34.821417000000004,
+        "records_per_second": 390.4303154309827,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 10000,
+      "build": "current",
+      "trial": 4
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.35075,
+        "p95_ms": 11.071333
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 9.786458,
+        "p95_ms": 10.128708
+      },
+      "mixed": {
+        "reads": 25,
+        "frames_scanned": 9684.72,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.4,
+        "p50_ms": 19.811083,
+        "p95_ms": 30.645167,
+        "append_p99_ms": 33.258417,
+        "records_per_second": 401.5444067660292,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 52.525375,
+        "records_per_second": 338.76177670763025,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 10000,
+      "build": "2ed753ffa0f660e11e254c68218222522b77d61a",
+      "trial": 4
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.194042,
+        "p95_ms": 10.939708
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 9.903917,
+        "p95_ms": 10.235542
+      },
+      "mixed": {
+        "reads": 25,
+        "frames_scanned": 10964.32,
+        "segments_scanned": 4.4,
+        "segments_skipped": 0.0,
+        "p50_ms": 17.641333,
+        "p95_ms": 27.240958,
+        "append_p99_ms": 33.839,
+        "records_per_second": 399.77187018228045,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 35.934833,
+        "records_per_second": 391.91830491622443,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 10000,
+      "build": "223f7042ba814371b43c826552ad1b9cad7bb911",
+      "trial": 4
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.459708,
+        "p95_ms": 10.770916
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.129542,
+        "p95_ms": 10.558958
+      },
+      "mixed": {
+        "reads": 29,
+        "frames_scanned": 10952.931034482759,
+        "segments_scanned": 4.413793103448276,
+        "segments_skipped": 0.0,
+        "p50_ms": 23.591292,
+        "p95_ms": 226.028667,
+        "append_p99_ms": 46.786041,
+        "records_per_second": 328.31527598002185,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 33.375375,
+        "records_per_second": 401.266359795262,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 10000,
+      "build": "223f7042ba814371b43c826552ad1b9cad7bb911",
+      "trial": 5
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.520458,
+        "p95_ms": 10.968167
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.14925,
+        "p95_ms": 10.457625
+      },
+      "mixed": {
+        "reads": 25,
+        "frames_scanned": 9663.4,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.4,
+        "p50_ms": 14.780208,
+        "p95_ms": 28.033875,
+        "append_p99_ms": 33.93425,
+        "records_per_second": 399.27862665915535,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 111.03183299999999,
+        "records_per_second": 315.1164326661274,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 10000,
+      "build": "2ed753ffa0f660e11e254c68218222522b77d61a",
+      "trial": 5
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.516458,
+        "p95_ms": 11.215917
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 10000.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 10.085208,
+        "p95_ms": 10.423333
+      },
+      "mixed": {
+        "reads": 26,
+        "frames_scanned": 9491.653846153846,
+        "segments_scanned": 4.0,
+        "segments_skipped": 0.46153846153846156,
+        "p50_ms": 18.837875,
+        "p95_ms": 31.175458,
+        "append_p99_ms": 37.236417,
+        "records_per_second": 397.13432501654296,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 42.264833,
+        "records_per_second": 319.622523651704,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 10000,
+      "build": "current",
+      "trial": 5
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 100000.0,
+        "segments_scanned": 32.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 105.987541,
+        "p95_ms": 109.175917
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 12.138459,
+        "p95_ms": 21.257
+      },
+      "mixed": {
+        "reads": 27,
+        "frames_scanned": 100926.62962962964,
+        "segments_scanned": 32.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 109.969084,
+        "p95_ms": 123.957458,
+        "append_p99_ms": 37.884875,
+        "records_per_second": 367.12415713791205,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 35.009667,
+        "records_per_second": 395.2617470789737,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 100000,
+      "build": "223f7042ba814371b43c826552ad1b9cad7bb911",
+      "trial": 1
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 10.029917,
+        "p95_ms": 10.561291
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.703458,
+        "p95_ms": 10.152
+      },
+      "mixed": {
+        "reads": 28,
+        "frames_scanned": 10207.392857142857,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 18.505459,
+        "p95_ms": 153.807542,
+        "append_p99_ms": 37.375208,
+        "records_per_second": 352.8559020960721,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 33.983959,
+        "records_per_second": 391.40874754955667,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 100000,
+      "build": "2ed753ffa0f660e11e254c68218222522b77d61a",
+      "trial": 1
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.833375,
+        "p95_ms": 10.154292
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.486208,
+        "p95_ms": 9.770625
+      },
+      "mixed": {
+        "reads": 25,
+        "frames_scanned": 10187.28,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 15.528667,
+        "p95_ms": 21.880791,
+        "append_p99_ms": 35.18879200000001,
+        "records_per_second": 403.3725236920685,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 44.629583000000004,
+        "records_per_second": 329.91743920997516,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 100000,
+      "build": "current",
+      "trial": 1
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.9345,
+        "p95_ms": 10.50575
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.609875,
+        "p95_ms": 10.363792
+      },
+      "mixed": {
+        "reads": 26,
+        "frames_scanned": 10187.692307692309,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 19.835458,
+        "p95_ms": 31.410125,
+        "append_p99_ms": 33.084083,
+        "records_per_second": 389.1573245415025,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 33.605958,
+        "records_per_second": 395.4340124311107,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 100000,
+      "build": "current",
+      "trial": 2
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 10.199917,
+        "p95_ms": 11.556542
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.861917,
+        "p95_ms": 10.506916
+      },
+      "mixed": {
+        "reads": 29,
+        "frames_scanned": 10149.586206896553,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 20.590708,
+        "p95_ms": 224.644834,
+        "append_p99_ms": 41.581667,
+        "records_per_second": 343.81142338810304,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 33.077625,
+        "records_per_second": 392.16213002076597,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 100000,
+      "build": "2ed753ffa0f660e11e254c68218222522b77d61a",
+      "trial": 2
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 100000.0,
+        "segments_scanned": 32.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 102.973917,
+        "p95_ms": 104.960167
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.399667,
+        "p95_ms": 10.028584
+      },
+      "mixed": {
+        "reads": 25,
+        "frames_scanned": 100958.36,
+        "segments_scanned": 32.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 109.839,
+        "p95_ms": 131.432583,
+        "append_p99_ms": 32.997916000000004,
+        "records_per_second": 399.0527650994402,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 129.896833,
+        "records_per_second": 322.1858527000314,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 100000,
+      "build": "223f7042ba814371b43c826552ad1b9cad7bb911",
+      "trial": 2
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 100000.0,
+        "segments_scanned": 32.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 104.764083,
+        "p95_ms": 106.444583
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.314666,
+        "p95_ms": 9.86775
+      },
+      "mixed": {
+        "reads": 25,
+        "frames_scanned": 100981.12,
+        "segments_scanned": 32.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 110.063959,
+        "p95_ms": 122.358208,
+        "append_p99_ms": 33.789458,
+        "records_per_second": 393.8699557105543,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 36.967208,
+        "records_per_second": 352.92536487447364,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 100000,
+      "build": "223f7042ba814371b43c826552ad1b9cad7bb911",
+      "trial": 3
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.942333,
+        "p95_ms": 10.589417
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.80875,
+        "p95_ms": 9.990333
+      },
+      "mixed": {
+        "reads": 26,
+        "frames_scanned": 10180.73076923077,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 19.2675,
+        "p95_ms": 30.154417,
+        "append_p99_ms": 33.769416,
+        "records_per_second": 389.41191601623456,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 34.986458999999996,
+        "records_per_second": 373.21024113160325,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 100000,
+      "build": "2ed753ffa0f660e11e254c68218222522b77d61a",
+      "trial": 3
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.951208,
+        "p95_ms": 10.365583
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.5325,
+        "p95_ms": 9.751125
+      },
+      "mixed": {
+        "reads": 29,
+        "frames_scanned": 10223.103448275862,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 19.491625,
+        "p95_ms": 264.67975,
+        "append_p99_ms": 48.479292,
+        "records_per_second": 335.53282318478875,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 34.092625,
+        "records_per_second": 389.17871081535907,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 100000,
+      "build": "current",
+      "trial": 3
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.800209,
+        "p95_ms": 10.117333
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.478375,
+        "p95_ms": 9.679459
+      },
+      "mixed": {
+        "reads": 26,
+        "frames_scanned": 10223.538461538461,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 18.161584,
+        "p95_ms": 31.724208,
+        "append_p99_ms": 34.169625,
+        "records_per_second": 393.9750932582432,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 94.541916,
+        "records_per_second": 334.2392889259672,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 100000,
+      "build": "current",
+      "trial": 4
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 10.233417,
+        "p95_ms": 10.439
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.815625,
+        "p95_ms": 10.350167
+      },
+      "mixed": {
+        "reads": 26,
+        "frames_scanned": 10201.884615384615,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 17.919083,
+        "p95_ms": 28.347375,
+        "append_p99_ms": 33.40475,
+        "records_per_second": 395.02293156409286,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 33.984208,
+        "records_per_second": 386.77417650792785,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 100000,
+      "build": "2ed753ffa0f660e11e254c68218222522b77d61a",
+      "trial": 4
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 100000.0,
+        "segments_scanned": 32.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 105.180292,
+        "p95_ms": 107.872
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.66025,
+        "p95_ms": 9.949166
+      },
+      "mixed": {
+        "reads": 27,
+        "frames_scanned": 100944.22222222222,
+        "segments_scanned": 32.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 111.270083,
+        "p95_ms": 298.589,
+        "append_p99_ms": 36.923542,
+        "records_per_second": 344.5118925559571,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 33.98175,
+        "records_per_second": 393.6334092948848,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 100000,
+      "build": "223f7042ba814371b43c826552ad1b9cad7bb911",
+      "trial": 4
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 100000.0,
+        "segments_scanned": 32.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 103.876083,
+        "p95_ms": 106.841084
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.631666,
+        "p95_ms": 9.863542
+      },
+      "mixed": {
+        "reads": 25,
+        "frames_scanned": 100943.6,
+        "segments_scanned": 32.0,
+        "segments_skipped": 0.0,
+        "p50_ms": 113.12725,
+        "p95_ms": 123.739166,
+        "append_p99_ms": 33.825874999999996,
+        "records_per_second": 395.0584541505938,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 36.448375,
+        "records_per_second": 359.13086561801134,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 100000,
+      "build": "223f7042ba814371b43c826552ad1b9cad7bb911",
+      "trial": 5
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.953167,
+        "p95_ms": 10.811542
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.585584,
+        "p95_ms": 10.344792
+      },
+      "mixed": {
+        "reads": 26,
+        "frames_scanned": 10191.884615384615,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 15.911959,
+        "p95_ms": 24.372125,
+        "append_p99_ms": 34.036541,
+        "records_per_second": 393.40785792406933,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 35.315459,
+        "records_per_second": 379.42650821562734,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 100000,
+      "build": "2ed753ffa0f660e11e254c68218222522b77d61a",
+      "trial": 5
+    },
+    {
+      "unrestricted": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.876,
+        "p95_ms": 10.222875
+      },
+      "recent": {
+        "reads": 25,
+        "frames_scanned": 9216.0,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 9.512792,
+        "p95_ms": 9.756708
+      },
+      "mixed": {
+        "reads": 29,
+        "frames_scanned": 10163.51724137931,
+        "segments_scanned": 4.0,
+        "segments_skipped": 28.0,
+        "p50_ms": 20.030625,
+        "p95_ms": 133.980708,
+        "append_p99_ms": 46.001417000000004,
+        "records_per_second": 334.5578709004742,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "write_only": {
+        "append_p99_ms": 35.386459,
+        "records_per_second": 390.93240748435977,
+        "partition_growth": [
+          438,
+          438,
+          562,
+          562
+        ]
+      },
+      "history": 100000,
+      "build": "current",
+      "trial": 5
+    }
+  ],
+  "source_sha256": {
+    "223f7042ba814371b43c826552ad1b9cad7bb911": "9449e33081ad860bbc8d9ee8c3a52a6ec3556b4603e867d70f9c14da65f36e68",
+    "2ed753ffa0f660e11e254c68218222522b77d61a": "06f78d40af4ab8d45abf05818c24aaa998470baa18aaaec52430d1020a60e8bb",
+    "current": "46895abe1bc8acc15b1000df415fd5341c924e2b9ac0f98b4525158e34f3ab6e"
+  }
+}

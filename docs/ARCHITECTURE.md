@@ -99,7 +99,13 @@ Recovery rebuilds compact per-segment metadata, including offset and timestamp b
 
 `GET /v1/records` supports equality label selectors, timestamp bounds, an optional line substring, direction, and a bounded limit. `GET /loki/api/v1/query_range` exposes the corresponding Loki-shaped range API. This is deliberately not full LogQL: regex matchers, parsers, aggregations, and pipelines are unsupported.
 
-Up to four queries can execute at once. A query snapshots the committed segment boundaries for each partition, then visits those partitions sequentially on a blocking worker. It skips segments outside the time range. Within each partition, a heap retains only the requested earliest or latest matches. The broker merges the partial results by timestamp, partition and offset, trimming back to the requested limit after each partition. This bounds retained records but a broad time range can still require a full scan.
+Up to four queries can execute at once. A query snapshots each partition's committed segment boundaries, then visits the partitions sequentially on a blocking worker. Writers can continue appending. Each reader stops at the captured byte length, even if the active file grows. The snapshots are taken separately, so two live requests can see different commits.
+
+For a latest-10 query, the [WAL scanner](../src/wal.rs) visits the most recently appended segment first. It reads frames forward within a segment and keeps a heap of the ten highest-ranked matches in that partition. Once the heap fills, a segment whose maximum timestamp is strictly below the tenth timestamp cannot contribute a result. Earliest-first queries start at the other end and skip segments whose minimum timestamp exceeds the current cutoff. Both directions also apply the caller's inclusive time range.
+
+Timestamp order can differ from append order. The scanner checks every remaining segment's bounds and keeps ties eligible. The broker merges partial results by `(timestamp_ns, partition, offset)`, reversing the entire order for backward queries and trimming to the limit after each partition. A record outside its own partition's top ten already has ten better matches, so it cannot enter the global top ten.
+
+Overlapping timestamps or rare matches can still require a full scan. Queries validate the frames they read. Corruption in a skipped segment can go unnoticed until another query reads it or recovery validates the whole WAL. Snapshot creation and metadata traversal still scale with the number of segments. Each writer uses one post-sync snapshot for both the offset metric and reader publication before acknowledging a batch.
 
 `GET /v1/tail` streams committed matching records as server-sent events. A slow consumer can lag beyond the bounded broadcast buffer; the server does not let one tail connection block durable ingestion.
 

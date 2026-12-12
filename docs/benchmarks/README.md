@@ -1,6 +1,8 @@
 # Durable HTTP ingestion on one host
 
-The question is how much batching changes the number of records a client can confirm while holding the number of requests in flight constant. Each request waits for every participating writer to sync. This experiment measures client-observed service time on a single host. It does not establish a production capacity or a maximum sustainable rate.
+For read latency and append p99 under concurrent queries, see [Latest-10 queries as history grows](latest-10.md).
+
+The question is how much batching changes the number of records a client can confirm while holding the number of requests in flight constant. Each request waits for every participating writer to sync. This experiment measures client-observed service time on a single host. It does not establish a production capacity or a maximum sustainable rate. The recorded results use the Rust sources at `75a5b86`, before the query and snapshot changes.
 
 [Raw trial results](apple-m4-max.json) · [Runner](../../scripts/benchmark.py) · [Rust client](../../src/main.rs) · [Acknowledgement contract](../adr/0002-durable-ack.md)
 

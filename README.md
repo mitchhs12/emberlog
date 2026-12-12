@@ -8,7 +8,8 @@ A writer can finish a disk sync just before the process dies. If the reply never
 | --- | --- |
 | [Forced restart](scripts/crash-demo.sh) | Recovered **40 of 40 acknowledged records** across four partitions in a local run, including rotated segments. |
 | [Release workload](docs/benchmarks/README.md) | **36,240 records/s** median across five local runs at 100 records per request. Median per-run request p99 was **34.08 ms**. |
-| [Executable tests](.github/workflows/ci.yml) | 24 unit tests and 6 HTTP integration tests. CI also exercises the crash demo and checks benchmark record counts. |
+| [Latest 10 of 100,000](docs/benchmarks/latest-10.md) | **90.8% fewer frames decoded** on a time-ordered WAL. Median read latency fell from **104.76 to 9.88 ms** without writers. |
+| [Executable tests](.github/workflows/ci.yml) | 26 unit tests, 6 HTTP integration tests and a [query ordering test](tests/query_order.rs) across segment rotation and recovery. |
 
 ## Crash-recovery demonstration
 
@@ -45,11 +46,21 @@ flowchart LR
 | [Reserve all queues first](src/broker.rs) | When the last queue is full, the broker releases the earlier reservations. No fragment of that request enters a writer queue. |
 | [One writer per partition](docs/ARCHITECTURE.md#concurrency-and-backpressure) | Writers share a disk sync across multiple records. An I/O failure after admission can still leave a partial write across partitions. |
 | [Distinguish interruption from corruption](src/wal.rs) | Recovery trims an incomplete last frame in the active segment. A bad checksum or torn older segment stops recovery. |
-| [Bound the query working set](docs/ARCHITECTURE.md#queries-and-live-tail) | Each query skips segments outside its time range and keeps only the requested top records. Up to four queries run concurrently. |
+| [Use segment timestamps to narrow a query](docs/ARCHITECTURE.md#queries-and-live-tail) | Once a partition has enough matches, the scanner skips segments that cannot improve the result. Out-of-order records and ties remain eligible. |
+
+## Reading the latest ten records
+
+The server can answer `GET /v1/records?direction=backward&limit=10` without knowing the starting timestamp in advance. With 100,000 time-ordered records across four partitions and 1 MiB segments, it skipped 28 of 32 segments. With 10,000 records, there was only one segment per partition and read latency barely changed.
+
+During concurrent single-record writes, median read latency fell from **110.06 to 19.49 ms** at 100,000 records. Median append p99 rose 4% in the complete local run and 15% in an earlier run. The [comparison and raw results](docs/benchmarks/latest-10.md) show how much write latency varied. Sparse matches or overlapping timestamps can still require a full scan.
+
+```bash
+python3 scripts/benchmark_queries.py --trials 1 --requests 400 --reads 3
+```
 
 ## Measured ingestion
 
-Local HTTP over loopback, Apple M4 Max, internal APFS SSD, four partitions, 64 streams, 128-byte log lines and eight requests in flight. Each row reports the median of five release-mode trials. Latency covers one entire request including construction and response validation.
+The ingestion baseline at `75a5b86` used local HTTP over loopback, an Apple M4 Max, internal APFS SSD, four partitions, 64 streams, 128-byte log lines and eight requests in flight. Each row reports the median of five release-mode trials. Latency covers one entire request including construction and response validation.
 
 | Records per request | Records/s | Request p50 | Request p95 | Request p99 |
 | ---: | ---: | ---: | ---: | ---: |
