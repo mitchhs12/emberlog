@@ -110,7 +110,7 @@ def stage_counters(conn):
         raise RuntimeError("writer telemetry unavailable")
     stages = {}
     for name in ("writer_queue_wait", "writer_collection", "writer_wal_append",
-                 "wal_fsync", "writer_publish"):
+                 "wal_fsync_duration", "writer_publish"):
         prefix = f"emberlog_{name}_seconds_"
         values = dict(line[len(prefix):].split() for line in lines if line.startswith(prefix))
         if values:
@@ -120,7 +120,7 @@ def stage_counters(conn):
 
 
 def stage_deltas(before, after):
-    groups = after["wal_fsync"][0] - before["wal_fsync"][0]
+    groups = after["wal_fsync_duration"][0] - before["wal_fsync_duration"][0]
     result = {}
     for key in after:
         count, seconds, within = (a - b for a, b in zip(after[key], before[key]))
@@ -156,7 +156,7 @@ def paired_writes(work, builds, directory, seeded_offsets, args):
                 result = append_window(binary, address, env, conn, before,
                                        args.requests, args.paired_writes)
                 groups, timings = stage_deltas(stages, stage_counters(conn))
-                slow = timings["wal_fsync"]["over_51_2_ms"]
+                slow = timings["wal_fsync_duration"]["over_51_2_ms"]
                 runs.append(dict(result, trial=trial + 1, build=name, start_offsets=start,
                                  syncs=groups, syncs_over_51_2_ms=slow, stages=timings))
                 print(f"pair {trial+1} {name[:8]}: p99 {result['append_p99_ms']:.2f} ms, "
