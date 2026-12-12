@@ -138,13 +138,14 @@ impl Broker {
         };
 
         for (writer, report) in recovered {
-            let partition = writer.snapshot().partition;
+            let snapshot = writer.snapshot();
+            let partition = snapshot.partition;
             metrics.add_recovery_truncated(report.truncated_bytes);
             metrics.add_recovered_records(report.recovered_records);
-            metrics.set_next_offset(partition, writer.snapshot().next_offset);
+            metrics.set_next_offset(partition, snapshot.next_offset);
 
             let state = Arc::new(RwLock::new(PartitionRuntimeState {
-                wal: writer.snapshot(),
+                wal: snapshot,
                 error: None,
                 stopped: false,
             }));
@@ -426,7 +427,7 @@ fn writer_loop(
     metrics: &Metrics,
     options: WriterOptions,
 ) {
-    let partition = wal.snapshot().partition;
+    let partition = read_lock(state).wal.partition;
 
     while let Some(first) = receiver.blocking_recv() {
         metrics.set_queue_depth(partition, receiver.len());
@@ -541,8 +542,9 @@ fn commit_batch(
     metrics.observe_fsync(sync_started.elapsed());
     metrics.add_wal_bytes(written_bytes);
     metrics.add_ingested_records(u64::try_from(committed.len()).unwrap_or(u64::MAX));
-    metrics.set_next_offset(wal.snapshot().partition, wal.snapshot().next_offset);
-    write_lock(state).wal = wal.snapshot();
+    let snapshot = wal.snapshot();
+    metrics.set_next_offset(snapshot.partition, snapshot.next_offset);
+    write_lock(state).wal = snapshot;
 
     for record in committed {
         let _ = tail.send(record);
