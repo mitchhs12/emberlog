@@ -551,7 +551,7 @@ fn commit_batch(
     for (records, ack) in batch.commands {
         let mut positions = Vec::with_capacity(records.len());
         for indexed in records {
-            let (record, frame_bytes) = match wal.stage(indexed.record) {
+            let (record, frame_bytes) = match wal.append(indexed.record) {
                 Ok(value) => value,
                 Err(error) => {
                     let message = error.to_string();
@@ -576,13 +576,6 @@ fn commit_batch(
         acknowledgements.push((ack, positions));
     }
 
-    if let Err(error) = wal.flush_group() {
-        let message = error.to_string();
-        for (ack, _) in acknowledgements {
-            let _ = ack.send(Err(message.clone()));
-        }
-        return Err(message);
-    }
     let sync_started = Instant::now();
     if let Err(error) = wal.sync() {
         let message = error.to_string();
