@@ -1,0 +1,288 @@
+{
+  "utc": "2026-12-12T22:14:09+00:00",
+  "host": {
+    "os": "macOS 27.2.1",
+    "arch": "arm64",
+    "logical_cpus": 14,
+    "cpu": "Apple M4 Max",
+    "memory_bytes": 38654705664,
+    "filesystem": "apfs"
+  },
+  "rustc": "rustc 1.91.1 (ed61e7d7e 2025-11-07)",
+  "profile": "release",
+  "source_sha256": {
+    "d2d494d05a2310edcc6ec31ee12e4a8ccd88dd6e": "46895abe1bc8acc15b1000df415fd5341c924e2b9ac0f98b4525158e34f3ab6e",
+    "current": "086207c1e46ef8f4389d43c62612d4451fa40ece3caee43e1b6266170be14f15"
+  },
+  "partitions": 4,
+  "segment_bytes": 16777216,
+  "streams": 64,
+  "line_bytes": 128,
+  "append_concurrency": 8,
+  "mixed_read_interval_s": 0.2,
+  "requests_per_window": 2000,
+  "history": 1000000,
+  "mode": "mixed",
+  "runs": [
+    {
+      "reads": 30,
+      "frames_scanned": 69950.36666666667,
+      "segments_scanned": 4.0,
+      "segments_skipped": 18.0,
+      "p50_ms": 136.954791,
+      "p95_ms": 162.590459,
+      "append_p99_ms": 45.692958,
+      "records_per_second": 328.3721275861787,
+      "partition_growth": [
+        438,
+        438,
+        562,
+        562
+      ],
+      "trial": 1,
+      "build": "d2d494d05a2310edcc6ec31ee12e4a8ccd88dd6e",
+      "start_offsets": [
+        218750,
+        218750,
+        281250,
+        281250
+      ],
+      "syncs": 1354,
+      "syncs_over_51_2_ms": 4
+    },
+    {
+      "reads": 33,
+      "frames_scanned": 286.1212121212121,
+      "segments_scanned": 4.0,
+      "segments_skipped": 18.0,
+      "p50_ms": 5.883042,
+      "p95_ms": 24.442333,
+      "append_p99_ms": 51.128459,
+      "records_per_second": 310.8246188794796,
+      "partition_growth": [
+        438,
+        438,
+        562,
+        562
+      ],
+      "trial": 1,
+      "build": "current",
+      "start_offsets": [
+        218750,
+        218750,
+        281250,
+        281250
+      ],
+      "syncs": 1365,
+      "syncs_over_51_2_ms": 0
+    },
+    {
+      "reads": 27,
+      "frames_scanned": 294.8888888888889,
+      "segments_scanned": 4.0,
+      "segments_skipped": 18.0,
+      "p50_ms": 6.758583,
+      "p95_ms": 14.7165,
+      "append_p99_ms": 34.831709000000004,
+      "records_per_second": 380.375529434881,
+      "partition_growth": [
+        438,
+        438,
+        562,
+        562
+      ],
+      "trial": 2,
+      "build": "current",
+      "start_offsets": [
+        219188,
+        219188,
+        281812,
+        281812
+      ],
+      "syncs": 1347,
+      "syncs_over_51_2_ms": 0
+    },
+    {
+      "reads": 28,
+      "frames_scanned": 71944.53571428571,
+      "segments_scanned": 4.0,
+      "segments_skipped": 18.0,
+      "p50_ms": 126.847042,
+      "p95_ms": 149.036667,
+      "append_p99_ms": 42.057542000000005,
+      "records_per_second": 351.8154601258074,
+      "partition_growth": [
+        438,
+        438,
+        562,
+        562
+      ],
+      "trial": 2,
+      "build": "d2d494d05a2310edcc6ec31ee12e4a8ccd88dd6e",
+      "start_offsets": [
+        219188,
+        219188,
+        281812,
+        281812
+      ],
+      "syncs": 1351,
+      "syncs_over_51_2_ms": 0
+    },
+    {
+      "reads": 38,
+      "frames_scanned": 73981.68421052632,
+      "segments_scanned": 4.0,
+      "segments_skipped": 18.0,
+      "p50_ms": 144.421625,
+      "p95_ms": 188.84,
+      "append_p99_ms": 61.716583,
+      "records_per_second": 252.63829913676287,
+      "partition_growth": [
+        438,
+        438,
+        562,
+        562
+      ],
+      "trial": 3,
+      "build": "d2d494d05a2310edcc6ec31ee12e4a8ccd88dd6e",
+      "start_offsets": [
+        219626,
+        219626,
+        282374,
+        282374
+      ],
+      "syncs": 1355,
+      "syncs_over_51_2_ms": 4
+    },
+    {
+      "reads": 32,
+      "frames_scanned": 285.53125,
+      "segments_scanned": 4.0,
+      "segments_skipped": 18.0,
+      "p50_ms": 7.285667,
+      "p95_ms": 18.771042,
+      "append_p99_ms": 54.469958,
+      "records_per_second": 314.57765842315536,
+      "partition_growth": [
+        438,
+        438,
+        562,
+        562
+      ],
+      "trial": 3,
+      "build": "current",
+      "start_offsets": [
+        219626,
+        219626,
+        282374,
+        282374
+      ],
+      "syncs": 1368,
+      "syncs_over_51_2_ms": 0
+    },
+    {
+      "reads": 33,
+      "frames_scanned": 289.06060606060606,
+      "segments_scanned": 4.0,
+      "segments_skipped": 18.0,
+      "p50_ms": 6.763708,
+      "p95_ms": 72.045375,
+      "append_p99_ms": 94.9825,
+      "records_per_second": 310.4834383510109,
+      "partition_growth": [
+        438,
+        438,
+        562,
+        562
+      ],
+      "trial": 4,
+      "build": "current",
+      "start_offsets": [
+        220064,
+        220064,
+        282936,
+        282936
+      ],
+      "syncs": 1362,
+      "syncs_over_51_2_ms": 11
+    },
+    {
+      "reads": 26,
+      "frames_scanned": 75941.46153846153,
+      "segments_scanned": 4.0,
+      "segments_skipped": 18.0,
+      "p50_ms": 132.735417,
+      "p95_ms": 156.588791,
+      "append_p99_ms": 36.365874999999996,
+      "records_per_second": 384.31167056665095,
+      "partition_growth": [
+        438,
+        438,
+        562,
+        562
+      ],
+      "trial": 4,
+      "build": "d2d494d05a2310edcc6ec31ee12e4a8ccd88dd6e",
+      "start_offsets": [
+        220064,
+        220064,
+        282936,
+        282936
+      ],
+      "syncs": 1347,
+      "syncs_over_51_2_ms": 0
+    },
+    {
+      "reads": 28,
+      "frames_scanned": 78004.35714285714,
+      "segments_scanned": 4.0,
+      "segments_skipped": 18.0,
+      "p50_ms": 129.378292,
+      "p95_ms": 164.825625,
+      "append_p99_ms": 44.858000000000004,
+      "records_per_second": 359.1033262195886,
+      "partition_growth": [
+        438,
+        438,
+        562,
+        562
+      ],
+      "trial": 5,
+      "build": "d2d494d05a2310edcc6ec31ee12e4a8ccd88dd6e",
+      "start_offsets": [
+        220502,
+        220502,
+        283498,
+        283498
+      ],
+      "syncs": 1349,
+      "syncs_over_51_2_ms": 2
+    },
+    {
+      "reads": 30,
+      "frames_scanned": 291.6,
+      "segments_scanned": 4.0,
+      "segments_skipped": 18.0,
+      "p50_ms": 5.508291,
+      "p95_ms": 83.534583,
+      "append_p99_ms": 40.787167,
+      "records_per_second": 339.3111498341629,
+      "partition_growth": [
+        438,
+        438,
+        562,
+        562
+      ],
+      "trial": 5,
+      "build": "current",
+      "start_offsets": [
+        220502,
+        220502,
+        283498,
+        283498
+      ],
+      "syncs": 1352,
+      "syncs_over_51_2_ms": 9
+    }
+  ]
+}

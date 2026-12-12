@@ -1,0 +1,671 @@
+{
+  "utc": "2026-12-12T22:07:15+00:00",
+  "host": {
+    "os": "macOS 27.2.1",
+    "arch": "arm64",
+    "logical_cpus": 14,
+    "cpu": "Apple M4 Max",
+    "memory_bytes": 38654705664,
+    "filesystem": "apfs"
+  },
+  "rustc": "rustc 1.91.1 (ed61e7d7e 2025-11-07)",
+  "profile": "release",
+  "source_sha256": {
+    "d2d494d05a2310edcc6ec31ee12e4a8ccd88dd6e": "46895abe1bc8acc15b1000df415fd5341c924e2b9ac0f98b4525158e34f3ab6e",
+    "current": "086207c1e46ef8f4389d43c62612d4451fa40ece3caee43e1b6266170be14f15"
+  },
+  "partitions": 4,
+  "segment_bytes": 16777216,
+  "streams": 64,
+  "line_bytes": 128,
+  "reads": 5,
+  "append_concurrency": 8,
+  "mixed_read_interval_s": 0.2,
+  "requests_per_window": 2000,
+  "runs": [
+    {
+      "recovered_offsets": [
+        218750,
+        218750,
+        281250,
+        281250
+      ],
+      "ready_seconds": 1.110427665989846,
+      "queries": {
+        "latest": {
+          "frames_scanned": 68992.0,
+          "segments_scanned": 4.0,
+          "segments_skipped": 18.0,
+          "median_ms": 71.833041,
+          "samples_ms": [
+            71.586125,
+            73.126709,
+            72.189625,
+            71.29575,
+            71.833041
+          ],
+          "records_sha256": "706358f4a8a56b61876d96f3d9e80761eb9c6d96dacc4e7baed687f932bf831f"
+        },
+        "window": {
+          "frames_scanned": 206590.0,
+          "segments_scanned": 4.0,
+          "segments_skipped": 18.0,
+          "median_ms": 207.897541,
+          "samples_ms": [
+            207.897541,
+            208.334791,
+            206.832542,
+            208.399459,
+            207.217625
+          ],
+          "records_sha256": "d2d77060a1de00f6beb76c4b86ba02e78751b46a6d6c396b4772f3ae92377f8f"
+        },
+        "service": {
+          "frames_scanned": 741462.0,
+          "segments_scanned": 17.0,
+          "segments_skipped": 5.0,
+          "median_ms": 750.058542,
+          "samples_ms": [
+            750.074959,
+            750.058542,
+            758.677083,
+            743.248375,
+            746.249
+          ],
+          "records_sha256": "7e36983b934982249d8c1cbd9381dae57490e2770d2f8b359c038af742c80e51"
+        },
+        "absent": {
+          "frames_scanned": 1000000.0,
+          "segments_scanned": 22.0,
+          "segments_skipped": 0.0,
+          "median_ms": 1024.222416,
+          "samples_ms": [
+            1015.661584,
+            1024.222416,
+            1042.760541,
+            1042.795167,
+            1020.145333
+          ],
+          "records_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        }
+      },
+      "windows": [
+        {
+          "mixed": {
+            "reads": 25,
+            "frames_scanned": 69954.88,
+            "segments_scanned": 4.0,
+            "segments_skipped": 18.0,
+            "p50_ms": 118.847167,
+            "p95_ms": 132.853792,
+            "append_p99_ms": 33.852374999999995,
+            "records_per_second": 394.2104900803762,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 1000000
+          },
+          "write_only": {
+            "append_p99_ms": 48.7295,
+            "records_per_second": 363.71073970520587,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 1002000
+          }
+        },
+        {
+          "write_only": {
+            "append_p99_ms": 32.643417,
+            "records_per_second": 404.04736598058423,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 1004000
+          },
+          "mixed": {
+            "reads": 27,
+            "frames_scanned": 75991.25925925926,
+            "segments_scanned": 4.0,
+            "segments_skipped": 18.0,
+            "p50_ms": 123.866375,
+            "p95_ms": 332.493666,
+            "append_p99_ms": 48.495875,
+            "records_per_second": 340.4006923404235,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 1006000
+          }
+        },
+        {
+          "mixed": {
+            "reads": 26,
+            "frames_scanned": 77956.42307692308,
+            "segments_scanned": 4.0,
+            "segments_skipped": 18.0,
+            "p50_ms": 122.295792,
+            "p95_ms": 139.935,
+            "append_p99_ms": 33.81075,
+            "records_per_second": 387.78660277753124,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 1008000
+          },
+          "write_only": {
+            "append_p99_ms": 33.168083,
+            "records_per_second": 389.10054154435556,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 1010000
+          }
+        }
+      ],
+      "history": 1000000,
+      "build": "d2d494d05a2310edcc6ec31ee12e4a8ccd88dd6e"
+    },
+    {
+      "recovered_offsets": [
+        218750,
+        218750,
+        281250,
+        281250
+      ],
+      "ready_seconds": 1.3703784998506308,
+      "queries": {
+        "latest": {
+          "frames_scanned": 384.0,
+          "segments_scanned": 4.0,
+          "segments_skipped": 18.0,
+          "median_ms": 0.6315,
+          "samples_ms": [
+            0.670792,
+            0.645292,
+            0.628875,
+            0.6315,
+            0.604792
+          ],
+          "records_sha256": "706358f4a8a56b61876d96f3d9e80761eb9c6d96dacc4e7baed687f932bf831f"
+        },
+        "window": {
+          "frames_scanned": 512.0,
+          "segments_scanned": 4.0,
+          "segments_skipped": 18.0,
+          "median_ms": 0.710291,
+          "samples_ms": [
+            0.700125,
+            0.721417,
+            0.709917,
+            0.710291,
+            0.71925
+          ],
+          "records_sha256": "d2d77060a1de00f6beb76c4b86ba02e78751b46a6d6c396b4772f3ae92377f8f"
+        },
+        "service": {
+          "frames_scanned": 184.0,
+          "segments_scanned": 1.0,
+          "segments_skipped": 21.0,
+          "median_ms": 0.348125,
+          "samples_ms": [
+            0.35525,
+            0.348125,
+            0.317,
+            0.333708,
+            0.37575
+          ],
+          "records_sha256": "7e36983b934982249d8c1cbd9381dae57490e2770d2f8b359c038af742c80e51"
+        },
+        "absent": {
+          "frames_scanned": 0.0,
+          "segments_scanned": 0.0,
+          "segments_skipped": 22.0,
+          "median_ms": 0.126667,
+          "samples_ms": [
+            0.231666,
+            0.150375,
+            0.126667,
+            0.095375,
+            0.093083
+          ],
+          "records_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        }
+      },
+      "windows": [
+        {
+          "mixed": {
+            "reads": 29,
+            "frames_scanned": 305.6551724137931,
+            "segments_scanned": 4.0,
+            "segments_skipped": 18.0,
+            "p50_ms": 4.964791,
+            "p95_ms": 165.472083,
+            "append_p99_ms": 38.905625,
+            "records_per_second": 349.0187091363856,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 1000000
+          },
+          "write_only": {
+            "append_p99_ms": 30.835,
+            "records_per_second": 414.56976777189175,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 1002000
+          }
+        },
+        {
+          "write_only": {
+            "append_p99_ms": 32.070333999999995,
+            "records_per_second": 407.59310286236075,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 1004000
+          },
+          "mixed": {
+            "reads": 29,
+            "frames_scanned": 314.1034482758621,
+            "segments_scanned": 4.0,
+            "segments_skipped": 18.0,
+            "p50_ms": 4.346334,
+            "p95_ms": 59.759084,
+            "append_p99_ms": 150.567084,
+            "records_per_second": 355.6686344700748,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 1006000
+          }
+        },
+        {
+          "mixed": {
+            "reads": 25,
+            "frames_scanned": 290.64,
+            "segments_scanned": 4.0,
+            "segments_skipped": 18.0,
+            "p50_ms": 3.45975,
+            "p95_ms": 11.795542,
+            "append_p99_ms": 32.654916,
+            "records_per_second": 402.6613431975516,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 1008000
+          },
+          "write_only": {
+            "append_p99_ms": 31.917250000000003,
+            "records_per_second": 419.95000862603564,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 1010000
+          }
+        }
+      ],
+      "history": 1000000,
+      "build": "current"
+    },
+    {
+      "recovered_offsets": [
+        2187500,
+        2187500,
+        2812500,
+        2812500
+      ],
+      "ready_seconds": 11.49343333300203,
+      "queries": {
+        "latest": {
+          "frames_scanned": 310.0,
+          "segments_scanned": 4.0,
+          "segments_skipped": 192.0,
+          "median_ms": 0.500916,
+          "samples_ms": [
+            0.535875,
+            0.530875,
+            0.500916,
+            0.496416,
+            0.500166
+          ],
+          "records_sha256": "d09b0e00ba2067774e75bf1a7d7c7e9954c6123a923bffa57e50b645e6cfa22d"
+        },
+        "window": {
+          "frames_scanned": 512.0,
+          "segments_scanned": 4.0,
+          "segments_skipped": 192.0,
+          "median_ms": 0.858125,
+          "samples_ms": [
+            0.826416,
+            0.916875,
+            0.900583,
+            0.858125,
+            0.788583
+          ],
+          "records_sha256": "0e298be6b177b21af2239a4b7c24fb953b612296068516bfb3c30736f087efdd"
+        },
+        "service": {
+          "frames_scanned": 196.0,
+          "segments_scanned": 1.0,
+          "segments_skipped": 195.0,
+          "median_ms": 0.376208,
+          "samples_ms": [
+            0.406916,
+            0.376208,
+            0.341875,
+            0.381458,
+            0.362542
+          ],
+          "records_sha256": "f79e3679c4e1449ee419f9f2d923d926d66cd50c2b3ae68a1c64bd2a1ca34085"
+        },
+        "absent": {
+          "frames_scanned": 0.0,
+          "segments_scanned": 0.0,
+          "segments_skipped": 196.0,
+          "median_ms": 0.125583,
+          "samples_ms": [
+            0.18075,
+            0.160542,
+            0.125583,
+            0.110166,
+            0.113958
+          ],
+          "records_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        }
+      },
+      "windows": [
+        {
+          "mixed": {
+            "reads": 26,
+            "frames_scanned": 305.6923076923077,
+            "segments_scanned": 4.0,
+            "segments_skipped": 192.0,
+            "p50_ms": 3.1735,
+            "p95_ms": 15.057666,
+            "append_p99_ms": 35.037958,
+            "records_per_second": 384.40936832439314,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 10000000
+          },
+          "write_only": {
+            "append_p99_ms": 32.916209,
+            "records_per_second": 414.54091020629926,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 10002000
+          }
+        },
+        {
+          "write_only": {
+            "append_p99_ms": 186.386583,
+            "records_per_second": 340.5222354189704,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 10004000
+          },
+          "mixed": {
+            "reads": 27,
+            "frames_scanned": 292.4074074074074,
+            "segments_scanned": 4.0,
+            "segments_skipped": 192.0,
+            "p50_ms": 4.467792,
+            "p95_ms": 13.436041,
+            "append_p99_ms": 38.336584,
+            "records_per_second": 370.2119162423305,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 10006000
+          }
+        },
+        {
+          "mixed": {
+            "reads": 25,
+            "frames_scanned": 283.36,
+            "segments_scanned": 4.0,
+            "segments_skipped": 192.0,
+            "p50_ms": 3.040375,
+            "p95_ms": 10.440916,
+            "append_p99_ms": 34.476458,
+            "records_per_second": 404.3074137204775,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 10008000
+          },
+          "write_only": {
+            "append_p99_ms": 110.004666,
+            "records_per_second": 357.13888180445383,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 10010000
+          }
+        }
+      ],
+      "history": 10000000,
+      "build": "current"
+    },
+    {
+      "recovered_offsets": [
+        2187500,
+        2187500,
+        2812500,
+        2812500
+      ],
+      "ready_seconds": 10.55939658312127,
+      "queries": {
+        "latest": {
+          "frames_scanned": 100662.0,
+          "segments_scanned": 4.0,
+          "segments_skipped": 192.0,
+          "median_ms": 105.379208,
+          "samples_ms": [
+            106.700666,
+            105.379208,
+            105.89675,
+            105.185,
+            105.12325
+          ],
+          "records_sha256": "d09b0e00ba2067774e75bf1a7d7c7e9954c6123a923bffa57e50b645e6cfa22d"
+        },
+        "window": {
+          "frames_scanned": 205956.0,
+          "segments_scanned": 4.0,
+          "segments_skipped": 192.0,
+          "median_ms": 209.97975,
+          "samples_ms": [
+            208.978583,
+            209.346375,
+            210.961667,
+            209.97975,
+            211.436125
+          ],
+          "records_sha256": "0e298be6b177b21af2239a4b7c24fb953b612296068516bfb3c30736f087efdd"
+        },
+        "service": {
+          "frames_scanned": 7216624.0,
+          "segments_scanned": 142.0,
+          "segments_skipped": 54.0,
+          "median_ms": 7400.765333,
+          "samples_ms": [
+            7423.063958,
+            7367.256917,
+            7400.765333,
+            7426.734084,
+            7382.567166
+          ],
+          "records_sha256": "f79e3679c4e1449ee419f9f2d923d926d66cd50c2b3ae68a1c64bd2a1ca34085"
+        },
+        "absent": {
+          "frames_scanned": 10000000.0,
+          "segments_scanned": 196.0,
+          "segments_skipped": 0.0,
+          "median_ms": 10349.972958,
+          "samples_ms": [
+            10349.972958,
+            10374.428291,
+            10267.819375,
+            10385.968375,
+            10348.503333
+          ],
+          "records_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        }
+      },
+      "windows": [
+        {
+          "mixed": {
+            "reads": 25,
+            "frames_scanned": 101611.84,
+            "segments_scanned": 4.0,
+            "segments_skipped": 192.0,
+            "p50_ms": 158.934791,
+            "p95_ms": 183.049875,
+            "append_p99_ms": 34.012292,
+            "records_per_second": 395.35921423937606,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 10000000
+          },
+          "write_only": {
+            "append_p99_ms": 33.055375,
+            "records_per_second": 409.12731671713277,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 10002000
+          }
+        },
+        {
+          "write_only": {
+            "append_p99_ms": 31.979916999999997,
+            "records_per_second": 415.7132867032936,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 10004000
+          },
+          "mixed": {
+            "reads": 26,
+            "frames_scanned": 107648.07692307692,
+            "segments_scanned": 4.0,
+            "segments_skipped": 192.0,
+            "p50_ms": 163.629125,
+            "p95_ms": 329.199459,
+            "append_p99_ms": 43.848125,
+            "records_per_second": 355.42659623422105,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 10006000
+          }
+        },
+        {
+          "mixed": {
+            "reads": 24,
+            "frames_scanned": 109606.95833333333,
+            "segments_scanned": 4.0,
+            "segments_skipped": 192.0,
+            "p50_ms": 166.9625,
+            "p95_ms": 184.605083,
+            "append_p99_ms": 33.002083,
+            "records_per_second": 403.74882805594086,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 10008000
+          },
+          "write_only": {
+            "append_p99_ms": 32.885333,
+            "records_per_second": 408.1447426148696,
+            "partition_growth": [
+              438,
+              438,
+              562,
+              562
+            ],
+            "start_records": 10010000
+          }
+        }
+      ],
+      "history": 10000000,
+      "build": "d2d494d05a2310edcc6ec31ee12e4a8ccd88dd6e"
+    }
+  ]
+}

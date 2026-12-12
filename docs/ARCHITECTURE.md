@@ -93,7 +93,7 @@ On startup, each partition discovers segments in base-offset order and scans eve
 
 Only an incomplete header or payload at the end of the final segment is treated as a torn append and truncated. A checksum mismatch, malformed payload, offset gap, or corruption in an older segment fails startup rather than silently discarding data.
 
-Recovery rebuilds compact per-segment metadata, including offset and timestamp bounds. It does not load every record into memory.
+Recovery rebuilds the in-memory index as each validated frame passes through the existing recovery loop. It retains offsets, time bounds and label postings. A restart requires a complete scan of the WAL. No index file needs its own durability or repair protocol.
 
 ## Queries and live tail
 
@@ -101,13 +101,25 @@ Recovery rebuilds compact per-segment metadata, including offset and timestamp b
 
 Up to four queries can execute at once. A query snapshots each partition's committed segment boundaries, then visits the partitions sequentially on a blocking worker. Writers can continue appending. Each reader stops at the captured byte length, even if the active file grows. The snapshots are taken separately, so two live requests can see different commits.
 
-For a latest-10 query, the [WAL scanner](../src/wal.rs) visits the most recently appended segment first. It reads frames forward within a segment and keeps a heap of the ten highest-ranked matches in that partition. Once the heap fills, a segment whose maximum timestamp is strictly below the tenth timestamp cannot contribute a result. Earliest-first queries start at the other end and skip segments whose minimum timestamp exceeds the current cutoff. Both directions also apply the caller's inclusive time range.
+For a latest-10 query, the [WAL scanner](../src/wal.rs) visits segments and blocks in reverse append order, reading frames forward within each candidate block. Once a partition has ten matches, any segment or block whose maximum timestamp is strictly below the tenth timestamp cannot contribute a result. Earliest-first queries start at the other end and skip regions whose minimum timestamp exceeds the current cutoff. Both directions also apply the caller's inclusive time range.
 
 Timestamp order can differ from append order. The scanner checks every remaining segment's bounds and keeps ties eligible. The broker merges partial results by `(timestamp_ns, partition, offset)`, reversing the entire order for backward queries and trimming to the limit after each partition. A record outside its own partition's top ten already has ten better matches, so it cannot enter the global top ten.
 
-Overlapping timestamps or rare matches can still require a full scan. Queries validate the frames they read. Corruption in a skipped segment can go unnoticed until another query reads it or recovery validates the whole WAL. Snapshot creation and metadata traversal still scale with the number of segments. Each writer uses one post-sync snapshot for both the offset metric and reader publication before acknowledging a batch.
-
 `GET /v1/tail` streams committed matching records as server-sent events. A slow consumer can lag beyond the bounded broadcast buffer; the server does not let one tail connection block durable ingestion.
+
+### Time and label indexes
+
+The [index](../src/wal/index.rs) divides each segment into blocks of up to 128 frames. Each block records its start and end byte positions and the smallest and largest event timestamps. The scanner can seek directly to the first frame of a candidate block. Out-of-order timestamps never justify stopping a scan early.
+
+One index page covers up to 64 blocks. A hash of each label name and value maps to a 64-bit mask of the blocks that contain it. For `{service="api",zone="west"}` the scanner intersects the two masks. Both labels must appear in a candidate block, but they might belong to different records. Hash collisions can also add candidates. The scanner checks every decoded record against the original query, including line filters.
+
+When a page exceeds 128 distinct label hashes, the writer drops that page's postings. Every block on that page stays eligible for label matching. Time bounds still apply. This caps overhead per page even with unique request IDs. Total index memory grows with retained history. Large timestamp overlaps and substring-only searches can still require scanning every frame.
+
+### Snapshot publication
+
+After sync, the writer publishes two shared references per partition. One holds the sealed segments and the other holds the current segment. A reader can retain both while ingestion continues. The first append after publication copies the active metadata, the list of page references and at most one page. The sealed table changes only on rotation. The standalone Rust `WalWriter::snapshot()` method still materializes an owned segment list.
+
+Queries validate the frames they read. Corruption in a skipped block may go unnoticed until another query reads it or recovery validates the WAL. The HTTP interface and on-disk format are unchanged. Rust callers should obtain `SegmentMeta` from a writer snapshot because its index is private.
 
 ## Operational endpoints
 
@@ -132,4 +144,4 @@ The default bind address is loopback. EmberLog has no authentication or TLS term
 
 ## Evolution
 
-The next credible storage improvements would be retention for closed segments and a sparse persistent label index. Replication would require a separate consistency design, consensus-backed metadata, snapshot transfer, and a significantly broader fault-injection suite; it is not presented as an incremental toggle.
+Recovery time and index memory are the costs to measure before adding persistent indexes or retention. Replication would require a separate consistency design, consensus-backed metadata, snapshot transfer and a broader fault-injection suite.

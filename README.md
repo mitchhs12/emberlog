@@ -7,9 +7,10 @@ A writer can finish a disk sync just before the process dies. If the reply never
 | Evidence | Result |
 | --- | --- |
 | [Forced restart](scripts/crash-demo.sh) | Recovered **40 of 40 acknowledged records** across four partitions in a local run, including rotated segments. |
-| [Release workload](docs/benchmarks/README.md) | **36,240 records/s** median across five local runs at 100 records per request. Median per-run request p99 was **34.08 ms**. |
-| [Latest 10 of 100,000](docs/benchmarks/latest-10.md) | **90.8% fewer frames decoded** on a time-ordered WAL. Median read latency fell from **104.76 to 9.88 ms** without writers. |
-| [Executable tests](.github/workflows/ci.yml) | 26 unit tests, 6 HTTP integration tests and a [query ordering test](tests/query_order.rs) across segment rotation and recovery. |
+| [Release workload](docs/benchmarks/README.md) | Historical ingestion baseline, **36,240 records/s** median across five local runs at 100 records per request on APFS. |
+| [Latest ten from one service](docs/benchmarks/indexed-queries.md) | At **10 million records**, the indexed scanner decoded **196 frames** versus 7,216,624 with segment pruning alone. Both builds returned identical records on the same time-ordered WAL. |
+| [Recovery evidence](docs/recovery-evidence.md) | **2,577 WAL file states** tested, including every byte boundary of a final frame and every payload bit in two committed frames. |
+| [Executable tests](.github/workflows/ci.yml) | 29 unit tests and 12 integration tests covering HTTP, query ordering, concurrent reads, slow subscribers and recovery. |
 
 ## Crash-recovery demonstration
 
@@ -46,16 +47,24 @@ flowchart LR
 | [Reserve all queues first](src/broker.rs) | When the last queue is full, the broker releases the earlier reservations. No fragment of that request enters a writer queue. |
 | [One writer per partition](docs/ARCHITECTURE.md#concurrency-and-backpressure) | Writers share a disk sync across multiple records. An I/O failure after admission can still leave a partial write across partitions. |
 | [Distinguish interruption from corruption](src/wal.rs) | Recovery trims an incomplete last frame in the active segment. A bad checksum or torn older segment stops recovery. |
-| [Use segment timestamps to narrow a query](docs/ARCHITECTURE.md#queries-and-live-tail) | Once a partition has enough matches, the scanner skips segments that cannot improve the result. Out-of-order records and ties remain eligible. |
+| [Index time ranges and labels](docs/ARCHITECTURE.md#time-and-label-indexes) | Each 128-frame block has timestamp bounds. Label postings narrow the candidates. The scanner checks each candidate against the original filters. |
 
 ## Reading the latest ten records
 
-The server can answer `GET /v1/records?direction=backward&limit=10` without knowing the starting timestamp in advance. With 100,000 time-ordered records across four partitions and 1 MiB segments, it skipped 28 of 32 segments. With 10,000 records, there was only one segment per partition and read latency barely changed.
+A query for one service used to spend most of its time reading partitions with no matches. The in-memory index can now rule out those blocks before opening the files. Each row below is the median of five local HTTP requests over the same warm, time-ordered history of ten million records, with four partitions, 64 streams and 16 MiB segments.
 
-During concurrent single-record writes, median read latency fell from **110.06 to 19.49 ms** at 100,000 records. Median append p99 rose 4% in the complete local run and 15% in an earlier run. The [comparison and raw results](docs/benchmarks/latest-10.md) show how much write latency varied. Sparse matches or overlapping timestamps can still require a full scan.
+| Query | Segment pruning | Indexed |
+| --- | ---: | ---: |
+| Latest ten across all streams | 105.379 ms | 0.501 ms |
+| Latest ten from one service | 7,400.765 ms | 0.376 ms |
+| Service absent from the WAL | 10,349.973 ms | 0.126 ms |
+
+With concurrent writes, median latest-ten latency fell from 163.63 to 3.17 ms. Rebuilding the index added startup work. **Write latency remains an open question.** With one million records and concurrent reads, median append p99 rose 14% in the five-pair follow-up, exceeding the 10% target. See the [results, follow-up runs and limitations](docs/benchmarks/indexed-queries.md).
+
+Try a short local run or reproduce the [full comparison](docs/benchmarks/indexed-queries.md#reproduce).
 
 ```bash
-python3 scripts/benchmark_queries.py --trials 1 --requests 400 --reads 3
+python3 scripts/benchmark_scale.py --history 100000 --trials 1 --requests 400 --reads 3
 ```
 
 ## Measured ingestion

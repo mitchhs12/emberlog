@@ -1,5 +1,7 @@
 # Latest-10 queries as history grows
 
+This historical experiment isolates segment pruning. The [indexed query benchmark](indexed-queries.md) covers the next implementation at one million and ten million records.
+
 On a warm local WAL with 100,000 time-ordered records, the scanner skipped **28 of 32 segments**. It decoded **9,216 frames per query**, down 90.8% from the original 100,000. Without a time filter, median HTTP read latency fell from **104.76 to 9.88 ms**. During ingestion it fell from **110.06 to 19.49 ms**. Append latency varied enough across runs that the 10% regression limit remains unresolved.
 
 [Raw results](latest-10-apple-m4-max.json) · [First run console values](latest-10-first-run.csv) · [Reproduce](#reproduce) · [Ingestion baseline](README.md)
@@ -42,7 +44,7 @@ Both runs support segment pruning for this workload. Reusing the snapshot remove
 
 ## Reproduce
 
-Run from the repository root with Python 3.8+, Git, tar and the pinned Rust toolchain. The comparison needs the two earlier commits in the local Git history. The runner builds each revision with locked dependencies in release mode, without switching the checkout. Only compare trusted revisions.
+To reproduce these exact builds, run from a checkout of `d2d494d` with Python 3.8+, Git, tar and the pinned Rust toolchain. The comparison needs the two earlier commits in the local Git history. The runner builds each revision with locked dependencies in release mode, without switching the checkout. Only compare trusted revisions.
 
 ```bash
 python3 scripts/benchmark_queries.py --compare 223f704 --compare 2ed753f \

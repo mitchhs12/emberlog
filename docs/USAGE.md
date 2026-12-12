@@ -200,7 +200,7 @@ The isolated Prometheus registry exports the following `emberlog_`-prefixed seri
 
 - ingest and query requests by outcome
 - frames decoded by successful queries (`query_frames_scanned_total`), including records that fail the filters
-- segments opened or ruled out by timestamp bounds (`query_segments_scanned_total` and `query_segments_skipped_total`)
+- segments opened or ruled out by time and label indexes (`query_segments_scanned_total` and `query_segments_skipped_total`)
 - records durably committed and WAL bytes written
 - `fsync` duration histogram
 - per-partition queue depth and next offset
