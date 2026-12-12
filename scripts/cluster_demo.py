@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify acknowledged writes across leader loss, quorum loss and a full restart."""
 
+import argparse
 import http.client
 import json
 import os
@@ -16,7 +17,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = Path(os.environ.get("EMBERLOG_BIN", ROOT / "target/release/emberlog")).resolve()
-NODES = (1, 2, 3)
 QUERY = "/v1/records?limit=500&direction=forward"
 
 
@@ -32,16 +32,17 @@ def batch(stage, count=32):
 
 
 class Cluster:
-    def __init__(self, directory):
+    def __init__(self, directory, voters):
+        self.nodes = tuple(range(1, voters + 1))
         self.directory = directory
         self.children = {}
         self.cluster_id = secrets.token_hex(16)
         self.expected = {}
         self.initialized = set()
         self.members = {}
-        # Reserve all three loopback ports at once to avoid duplicates.
+        # Reserve all loopback ports at once to avoid duplicates.
         with ExitStack() as stack:
-            for node in NODES:
+            for node in self.nodes:
                 sock = stack.enter_context(socket.socket())
                 sock.bind(("127.0.0.1", 0))
                 self.members[node] = f"127.0.0.1:{sock.getsockname()[1]}"
@@ -145,16 +146,18 @@ class Cluster:
             return "timeout"
 
     def exercise(self):
-        self.start(*NODES)
+        self.start(*self.nodes)
         first = self.converge()
         old = first["id"]
-        follower = next(n for n in NODES if n != old)
+        follower = next(n for n in self.nodes if n != old)
         code, _ = self.request(follower, "/v1/records", batch("follower", 1))
         require(code in (307, 308, 409, 503), f"follower returned HTTP {code}")
         self.append(old, "original")
         self.verify(old)
         print(f"Killing leader {old} after {len(self.expected)} acknowledged records", file=sys.stderr)
-        self.crash(old)
+        # Remove the largest tolerable minority, including the leader.
+        removed = (old,) if len(self.nodes) == 3 else (old, follower)
+        self.crash(*removed)
         second = self.converge()
         new = second["id"]
         require(second["term"] > first["term"], "failover did not advance the term")
@@ -175,18 +178,19 @@ class Cluster:
         restored = self.converge()["id"]
         self.append(restored, "restored")
         self.verify(restored)
-        self.start(old)
+        self.start(*removed)
         caught = self.converge(caught_up=True)
         self.verify(caught["id"])
 
         print("Restarting all nodes from their original data directories", file=sys.stderr)
-        self.crash(*NODES)
-        self.start(*NODES)
+        self.crash(*self.nodes)
+        self.start(*self.nodes)
         final = self.converge(caught_up=True)
         count = self.verify(final["id"])
         require(caught["partitions"] == final["partitions"]
                 and sum(final["partitions"]) == count, "partition offsets changed on restart")
-        return {"leader_before": old, "leader_after_failover": new,
+        return {"voters": len(self.nodes), "removed_at_failover": list(removed),
+                "leader_before": old, "leader_after_failover": new,
                 "term_before": first["term"], "term_after_failover": second["term"],
                 "follower_write": code, "minority_write": write, "minority_read": read,
                 "caught_up_offsets": caught["partitions"], "restart_offsets": final["partitions"],
@@ -195,10 +199,13 @@ class Cluster:
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--voters", type=int, choices=(3, 5), default=3)
+    args = parser.parse_args()
     # Let an interrupted CI job unwind the finally block and reap owned children.
     signal.signal(signal.SIGTERM, lambda signum, _frame: sys.exit(128 + signum))
     with tempfile.TemporaryDirectory(prefix="emberlog-cluster-") as work:
-        cluster = Cluster(Path(work))
+        cluster = Cluster(Path(work), args.voters)
         try:
             result = cluster.exercise()
         except Exception:

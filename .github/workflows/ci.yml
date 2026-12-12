@@ -82,3 +82,16 @@ jobs:
 
       - name: Build container image
         run: docker build --tag emberlog:ci .
+
+  replication:
+    name: Replicated failover
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the opt-in Raft binary
+        run: cargo build --release --locked --features cluster
+      - name: Verify leader loss, quorum loss, catch-up and full restart
+        run: |
+          python3 scripts/cluster_demo.py
+          python3 scripts/cluster_demo.py --voters 5

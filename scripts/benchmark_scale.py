@@ -139,7 +139,10 @@ def paired_writes(work, builds, directory, seeded_offsets, args):
             tmp = stack.enter_context(tempfile.TemporaryDirectory(dir=ROOT, prefix=".emberlog-bench-"))
             data = shutil.copytree(directory, Path(tmp) / "data")
             binary = work / (name + ".bin")
-            address, env = stack.enter_context(server(binary, data, *OPTIONS, startup_timeout=180))
+            options = OPTIONS
+            if name == "current" and args.candidate_delay_ms is not None:
+                options += ("--batch-delay-ms", str(args.candidate_delay_ms))
+            address, env = stack.enter_context(server(binary, data, *options, startup_timeout=180))
             if offsets(address) != seeded_offsets:
                 raise RuntimeError("recovered offsets differ from seed")
             conn = stack.enter_context(closing(http.client.HTTPConnection(address, timeout=180)))
@@ -178,6 +181,7 @@ def compare(work, builds, args):
             report.pop("reads")
             report["mode"] = args.paired_writes
             report["history"] = count
+            report["candidate_delay_ms"] = args.candidate_delay_ms
             report["runs"] = paired_writes(work, builds, directory, seeded_offsets, args)
             break
         reference = {}
@@ -199,7 +203,11 @@ def main():
     parser.add_argument("--requests", type=int, default=2000, help="appends per window")
     parser.add_argument("--paired-writes", choices=("write_only", "mixed"),
                         help="alternate two builds at matched offsets for a single workload")
+    parser.add_argument("--candidate-delay-ms", type=int,
+                        help="override the current build's collection delay in a paired experiment")
     args = parser.parse_args()
+    if args.candidate_delay_ms is not None and (not args.paired_writes or args.candidate_delay_ms < 0):
+        parser.error("--candidate-delay-ms needs --paired-writes and a nonnegative value")
     if args.paired_writes and (not args.compare or len(args.history) != 1):
         parser.error("--paired-writes requires --compare and one --history size")
     if (min(args.history) < 10 * STREAMS or len(set(args.history)) != len(args.history)

@@ -25,3 +25,5 @@ credentials
 *.p12
 *.pfx
 .DS_Store
+**/raft.redb
+**/emberlog-view-*
