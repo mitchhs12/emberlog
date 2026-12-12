@@ -1,6 +1,6 @@
 # EmberLog architecture
 
-EmberLog is a single-node, fixed-partition log broker. It combines Kafka-inspired append-only partitions and offsets with Loki-inspired labeled streams and HTTP endpoints. Version 0.1 intentionally concentrates on local durability, bounded concurrency, restart recovery, and inspectable failure semantics.
+This document describes the default single-node `serve` command. For the isolated Raft experiment, see the [cluster guide](CLUSTER.md) and [replicated storage decision](adr/0003-replicated-mode.md).
 
 ## Goals
 
@@ -13,7 +13,7 @@ EmberLog is a single-node, fixed-partition log broker. It combines Kafka-inspire
 
 ## Non-goals
 
-EmberLog does not implement replication, leader election, consumer groups, retention, authentication, the Kafka protocol, protobuf Loki ingestion, or full LogQL. It is not a drop-in replacement for Kafka or Loki.
+The single-node server does not implement replication, leader election, consumer groups, retention, authentication, the Kafka protocol, protobuf Loki ingestion, or full LogQL.
 
 ## Data path
 
@@ -42,7 +42,7 @@ Each partition owns a bounded command queue and a dedicated OS writer thread. Th
 
 The broker reserves one slot in every target queue before dispatch. If a later queue is full, it drops all earlier reservations and rejects the request. The [two-partition admission test](../src/broker.rs) checks that a retry can start at offset zero on both partitions.
 
-The queue capacity, group size target and collection window are configurable. A writer takes whole commands, so the final command can push a group past the record target. The collection window limits how long to wait for more work. It does not bound disk latency. Request body size, line size, label count, records per request, query limit and live-tail fan-out are also bounded.
+The queue capacity, group size target and collection window are configurable. A writer takes whole commands, so the final command can push a group past the record target. After dequeuing the first command, the writer parks until another command arrives or the collection deadline expires. The channel registers its wakeup before the thread parks. Scheduling can delay wakeup, and the collection window does not bound disk latency. Request body size, line size, label count, records per request, query limit and live-tail fan-out are also bounded.
 
 “Bounded” applies to request processing, queues, live-tail buffering, and response size. Stored history lives on disk and is not loaded wholesale into memory.
 
@@ -144,4 +144,4 @@ The default bind address is loopback. EmberLog has no authentication or TLS term
 
 ## Evolution
 
-Recovery time and index memory are the costs to measure before adding persistent indexes or retention. Replication would require a separate consistency design, consensus-backed metadata, snapshot transfer and a broader fault-injection suite.
+Recovery time and index memory are the costs to measure before adding persistent indexes or retention. The [Raft experiment](CLUSTER.md) uses the same query engine with a separate replicated journal. Snapshot transfer and dynamic membership remain open.

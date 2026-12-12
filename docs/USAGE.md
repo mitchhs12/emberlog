@@ -1,5 +1,7 @@
 # Running EmberLog
 
+This guide covers the default server. The experimental [cluster guide](CLUSTER.md) explains how to build a separate three- or five-voter group.
+
 [Project overview](../README.md) · [Crash demo](../README.md#crash-recovery-demonstration) · [Benchmark method](benchmarks/README.md)
 
 ## Quick start
@@ -203,6 +205,7 @@ The isolated Prometheus registry exports the following `emberlog_`-prefixed seri
 - segments opened or ruled out by time and label indexes (`query_segments_scanned_total` and `query_segments_skipped_total`)
 - records durably committed and WAL bytes written
 - `fsync` duration histogram
+- per-group timings for the first command's queue wait, command collection, WAL append including indexing and rotation, and publication to readers and tail subscribers. The metric names are `writer_queue_wait_seconds`, `writer_collection_seconds`, `writer_wal_append_seconds` and `writer_publish_seconds`. The [write latency study](benchmarks/writer-latency.md) explains how these differ from client p99.
 - per-partition queue depth and next offset
 - backpressure rejections
 - recovery tail bytes truncated

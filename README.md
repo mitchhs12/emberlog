@@ -1,16 +1,30 @@
 # EmberLog
 
-**A single-node log broker in Rust with a testable promise.** If a client sees HTTP 201, it can read that record after the broker process crashes and restarts with the same storage.
+**A Rust log broker with indexed queries and two testable durability contracts.** By default, `serve` acknowledges writes after local sync. An experimental `cluster` command replicates each batch through Raft. Both modes have executable failure demonstrations.
 
 A writer can finish a disk sync just before the process dies. If the reply never reaches the client, the record can still be there. EmberLog deliberately allows this outcome. The [crash demo](#crash-recovery-demonstration) checks exactly what the client observed, and the [acknowledgement decision](docs/adr/0002-durable-ack.md) explains why retries can create duplicates.
 
 | Evidence | Result |
 | --- | --- |
+| [Replicated failover](docs/CLUSTER.md) | **96 of 96** acknowledged records survived leader loss and full restart in all five runs, including one with five voters. A minority declined both writes and data reads. |
 | [Forced restart](scripts/crash-demo.sh) | Recovered **40 of 40 acknowledged records** across four partitions in a local run, including rotated segments. |
 | [Release workload](docs/benchmarks/README.md) | Historical ingestion baseline, **36,240 records/s** median across five local runs at 100 records per request on APFS. |
 | [Latest ten from one service](docs/benchmarks/indexed-queries.md) | At **10 million records**, the indexed scanner decoded **196 frames** versus 7,216,624 with segment pruning alone. Both builds returned identical records on the same time-ordered WAL. |
 | [Recovery evidence](docs/recovery-evidence.md) | **2,577 WAL file states** tested, including every byte boundary of a final frame and every payload bit in two committed frames. |
-| [Executable tests](.github/workflows/ci.yml) | 29 unit tests and 12 integration tests covering HTTP, query ordering, concurrent reads, slow subscribers and recovery. |
+| [Network partition](src/cluster/partition_test.rs) | Two voters made progress while the original leader was isolated. After healing, the old leader discarded its conflicting suffix and all three agreed on the committed records. |
+
+## Replicated failover
+
+```bash
+cargo build --release --locked --features cluster
+python3 scripts/cluster_demo.py
+# Also exercise five voters and two failed voters
+python3 scripts/cluster_demo.py --voters 5
+```
+
+By default, the script starts three loopback processes, kills the elected leader and checks that the new leader can read the original records and accept more writes. It then takes away the majority, restores the voters and restarts the whole group. Each run checks exact record content, timestamps, partition offsets and ordering.
+
+This experiment uses fixed membership on one trusted machine. It keeps the entire Raft log. There is no cross-host fault tolerance in this setup. See the [cluster guide](docs/CLUSTER.md), [storage decision](docs/adr/0003-replicated-mode.md) and [recorded runs](docs/benchmarks/raft-recovery.json).
 
 ## Crash-recovery demonstration
 
@@ -28,7 +42,7 @@ PASS: recovered 40/40 acknowledged records across all four partitions.
 
 The count can vary with scheduling. The test requires at least 40 acknowledgements and coverage of all four partitions. This exercises process failure with surviving storage. Disk loss, power loss and failover are outside that guarantee.
 
-## What happens to a write?
+## What happens to a single-node write?
 
 ```mermaid
 flowchart LR
@@ -59,7 +73,7 @@ A query for one service used to spend most of its time reading partitions with n
 | Latest ten from one service | 7,400.765 ms | 0.376 ms |
 | Service absent from the WAL | 10,349.973 ms | 0.126 ms |
 
-With concurrent writes, median latest-ten latency fell from 163.63 to 3.17 ms. Rebuilding the index added startup work. **Write latency remains an open question.** With one million records and concurrent reads, median append p99 rose 14% in the five-pair follow-up, exceeding the 10% target. See the [results, follow-up runs and limitations](docs/benchmarks/indexed-queries.md).
+With concurrent writes, median latest-ten latency fell from 163.63 to 3.17 ms. Rebuilding the index added startup work. **Write latency remains an open question.** With one million records and concurrent reads, median append p99 rose 14% in the five-pair follow-up, exceeding the 10% target. The [writer timing study](docs/benchmarks/writer-latency.md) compares the subsequent changes and explains why the default remains 2 ms. See the [indexed query results](docs/benchmarks/indexed-queries.md) for the original workloads.
 
 Try a short local run or reproduce the [full comparison](docs/benchmarks/indexed-queries.md#reproduce).
 
@@ -98,7 +112,7 @@ curl --fail http://127.0.0.1:3100/metrics
 
 EmberLog offers native HTTP ingestion, equality selectors, time ranges, live server-sent events, Prometheus metrics and a subset of the Loki JSON API. It binds to loopback by default. The server has no built-in authentication or TLS.
 
-The [single-node design](docs/adr/0001-single-node-v01.md) fixes the partition count for the lifetime of the data directory. Offsets and ordering are local to a partition. There is no replication, automatic retention, global ordering or cross-partition transaction.
+The default [single-node design](docs/adr/0001-single-node-v01.md) fixes the partition count for the lifetime of the data directory. Offsets and ordering are local to a partition. The default server has no replication, automatic retention, global ordering or cross-partition transaction. The experimental command uses separate directories and a different acknowledgement contract.
 
 [CLI, Docker, API and configuration](docs/USAGE.md) · [Storage architecture](docs/ARCHITECTURE.md) · [HTTP tests](tests/http_api.rs) · [MIT licence](LICENSE)
 

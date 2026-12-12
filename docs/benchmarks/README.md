@@ -1,6 +1,6 @@
 # Durable HTTP ingestion on one host
 
-For the latest read and write comparison, see [Indexed queries at one million and ten million records](indexed-queries.md). The [earlier study](latest-10.md) isolates segment pruning at smaller history sizes.
+For the latest mixed write experiments, see [Writer latency](writer-latency.md). For read performance, see [Indexed queries at one million and ten million records](indexed-queries.md). The [earlier study](latest-10.md) isolates segment pruning at smaller history sizes.
 
 The question is how much batching changes the number of records a client can confirm while holding the number of requests in flight constant. Each request waits for every participating writer to sync. This experiment measures client-observed service time on a single host. It does not establish a production capacity or a maximum sustainable rate. The recorded results use the Rust sources at `75a5b86`, before the query and snapshot changes.
 

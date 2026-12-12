@@ -1,0 +1,146 @@
+{
+  "revision": "0adf3db",
+  "command": "cargo build --release --locked --features cluster && python3 scripts/cluster_demo.py",
+  "features": [
+    "cluster"
+  ],
+  "source_sha256": "1e9467a3438cafda11c074086acc765cb14f8f4dd01b5073422c38c28aef927a",
+  "runs": [
+    {
+      "leader_before": 1,
+      "leader_after_failover": 3,
+      "term_before": 1,
+      "term_after_failover": 2,
+      "follower_write": 503,
+      "minority_write": 503,
+      "minority_read": 503,
+      "caught_up_offsets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "restart_offsets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "acknowledged_records": 96,
+      "verified_after_restart": 96,
+      "unacknowledged_records": 0
+    },
+    {
+      "leader_before": 1,
+      "leader_after_failover": 3,
+      "term_before": 1,
+      "term_after_failover": 2,
+      "follower_write": 503,
+      "minority_write": 503,
+      "minority_read": 503,
+      "caught_up_offsets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "restart_offsets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "acknowledged_records": 96,
+      "verified_after_restart": 96,
+      "unacknowledged_records": 0
+    },
+    {
+      "leader_before": 1,
+      "leader_after_failover": 3,
+      "term_before": 1,
+      "term_after_failover": 2,
+      "follower_write": 503,
+      "minority_write": 503,
+      "minority_read": 503,
+      "caught_up_offsets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "restart_offsets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "acknowledged_records": 96,
+      "verified_after_restart": 96,
+      "unacknowledged_records": 0
+    }
+  ],
+  "additional_runs": [
+    {
+      "voters": 3,
+      "removed_at_failover": [
+        1
+      ],
+      "leader_before": 1,
+      "leader_after_failover": 3,
+      "term_before": 1,
+      "term_after_failover": 2,
+      "follower_write": 503,
+      "minority_write": 503,
+      "minority_read": 503,
+      "caught_up_offsets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "restart_offsets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "acknowledged_records": 96,
+      "verified_after_restart": 96,
+      "unacknowledged_records": 0
+    },
+    {
+      "voters": 5,
+      "removed_at_failover": [
+        1,
+        2
+      ],
+      "leader_before": 1,
+      "leader_after_failover": 4,
+      "term_before": 1,
+      "term_after_failover": 2,
+      "follower_write": 503,
+      "minority_write": 503,
+      "minority_read": 503,
+      "caught_up_offsets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "restart_offsets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "acknowledged_records": 96,
+      "verified_after_restart": 96,
+      "unacknowledged_records": 0
+    }
+  ],
+  "additional_runs_script_revision": "34efe4a",
+  "additional_runs_commands": [
+    "python3 scripts/cluster_demo.py",
+    "python3 scripts/cluster_demo.py --voters 5"
+  ]
+}
