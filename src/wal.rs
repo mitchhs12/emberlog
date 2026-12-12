@@ -80,13 +80,13 @@ impl SegmentMeta {
         );
     }
 
-    fn overlaps(&self, spec: &QuerySpec) -> bool {
+    fn overlaps(&self, start_ns: i64, end_ns: i64) -> bool {
         let after_start = self
             .max_timestamp_ns
-            .is_none_or(|maximum| maximum >= spec.start_ns);
+            .is_none_or(|maximum| maximum >= start_ns);
         let before_end = self
             .min_timestamp_ns
-            .is_none_or(|minimum| minimum <= spec.end_ns);
+            .is_none_or(|minimum| minimum <= end_ns);
         after_start && before_end
     }
 }
@@ -238,7 +238,7 @@ pub(crate) struct ScanStats {
 ///
 /// # Errors
 ///
-/// Returns an error if a segment cannot be opened or a committed frame fails validation.
+/// Returns an error if a scanned segment cannot be opened or a read frame fails validation.
 pub fn scan_partition(
     snapshot: &WalSnapshot,
     spec: &QuerySpec,
@@ -251,11 +251,27 @@ pub(crate) fn scan_partition_with_stats(
     spec: &QuerySpec,
     stats: &mut ScanStats,
 ) -> Result<Vec<StoredRecord>, WalError> {
+    scan::<true>(snapshot, spec, stats)
+}
+
+// Tests also instantiate the original fixed-range, append-order scan.
+fn scan<const PRUNE: bool>(
+    snapshot: &WalSnapshot,
+    spec: &QuerySpec,
+    stats: &mut ScanStats,
+) -> Result<Vec<StoredRecord>, WalError> {
     let mut earliest = BinaryHeap::with_capacity(spec.limit.min(1_000));
     let mut latest = BinaryHeap::with_capacity(spec.limit.min(1_000));
+    let (mut start, mut end) = (spec.start_ns, spec.end_ns);
+    let mut segments = snapshot.segments.iter();
 
-    for segment in &snapshot.segments {
-        if !segment.overlaps(spec) {
+    // Append order is a hint only. An older segment may contain a newer record.
+    while let Some(segment) = if PRUNE && !spec.direction.is_forward() {
+        segments.next_back()
+    } else {
+        segments.next()
+    } {
+        if !segment.overlaps(start, end) {
             stats.segments_skipped += 1;
             continue;
         }
@@ -285,6 +301,17 @@ pub(crate) fn scan_partition_with_stats(
                         latest.pop();
                     }
                 }
+            }
+        }
+
+        // Only a full heap of matches establishes a cutoff. Keep the boundary
+        // inclusive because equal timestamps are ranked by partition and offset.
+        if PRUNE && spec.limit > 0 {
+            if earliest.len() == spec.limit {
+                end = earliest.peek().expect("nonempty heap").0.timestamp_ns;
+            } else if latest.len() == spec.limit {
+                let Reverse(worst) = latest.peek().expect("nonempty heap");
+                start = worst.0.timestamp_ns;
             }
         }
     }
@@ -728,6 +755,82 @@ mod tests {
         for pair in snapshot.segments.windows(2) {
             assert_eq!(pair[1].base_offset, pair[0].last_offset.unwrap() + 1);
         }
+    }
+
+    #[test]
+    fn pruning_matches_the_original_scan_on_the_same_committed_snapshot() {
+        let directory = tempdir().unwrap();
+        // Force one record per segment. A winner at each far end rules out
+        // stopping on the first segment whose bounds cannot improve the heap.
+        let (mut writer, _) = WalWriter::open(directory.path(), 0, 1).unwrap();
+        for (i, timestamp) in [100, 20, 20, 70, 50, 80, 20, 20, -10]
+            .into_iter()
+            .enumerate()
+        {
+            writer
+                .append(pending(format!("row {i}"), timestamp))
+                .unwrap();
+        }
+        writer.sync().unwrap();
+        let snapshot = writer.snapshot();
+        writer.append(pending("outside snapshot", 500)).unwrap();
+        writer.sync().unwrap();
+
+        for direction in [Direction::Forward, Direction::Backward] {
+            for (start, end, limit, contains) in [
+                (i64::MIN, i64::MAX, 1, None),
+                (0, 80, 3, None),
+                (20, 20, 2, None),
+                (i64::MIN, i64::MAX, 2, Some("row 3")),
+                (i64::MIN, i64::MAX, 10, None),
+            ] {
+                let spec = QuerySpec::new(
+                    BTreeMap::new(),
+                    contains.map(str::to_owned),
+                    direction,
+                    limit,
+                )
+                .with_time_range(start, end);
+                let mut stats = ScanStats::default();
+                let expected = scan::<false>(&snapshot, &spec, &mut ScanStats::default()).unwrap();
+                let actual = scan_partition_with_stats(&snapshot, &spec, &mut stats).unwrap();
+                assert_eq!(actual, expected, "{spec:?}");
+                assert_eq!(stats.segments_scanned + stats.segments_skipped, 9);
+                if start == 20 {
+                    assert_eq!(stats.frames, 4, "ties must remain eligible");
+                } else if contains.is_some() || limit > 9 {
+                    assert_eq!(stats.frames, 9, "not enough matches for a cutoff");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ordered_queries_read_only_the_first_competitive_segment() {
+        let directory = tempdir().unwrap();
+        let (mut writer, _) = WalWriter::open(directory.path(), 0, 1).unwrap();
+        for timestamp in 0..20 {
+            writer.append(pending("ordered", timestamp)).unwrap();
+        }
+        writer.sync().unwrap();
+        let mut snapshot = writer.snapshot();
+        for direction in [Direction::Forward, Direction::Backward] {
+            let spec = QuerySpec::new(BTreeMap::new(), None, direction, 1);
+            let mut stats = ScanStats::default();
+            let expected = scan::<false>(&snapshot, &spec, &mut ScanStats::default()).unwrap();
+            let actual = scan_partition_with_stats(&snapshot, &spec, &mut stats).unwrap();
+            assert_eq!(actual, expected);
+            assert_eq!(stats.frames, 1);
+            assert_eq!(stats.segments_skipped, 19);
+        }
+
+        // Missing bounds are never proof that a segment is safe to skip.
+        snapshot.segments[10].min_timestamp_ns = None;
+        snapshot.segments[10].max_timestamp_ns = None;
+        let spec = QuerySpec::new(BTreeMap::new(), None, Direction::Backward, 1);
+        let mut stats = ScanStats::default();
+        scan_partition_with_stats(&snapshot, &spec, &mut stats).unwrap();
+        assert_eq!(stats.frames, 2);
     }
 
     #[test]
