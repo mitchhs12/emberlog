@@ -296,22 +296,9 @@ impl Broker {
             .iter()
             .map(|partition| read_lock(&partition.state).wal.clone())
             .collect::<Vec<_>>();
-        let direction = spec.direction;
-        let limit = spec.limit;
         let result = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let mut records = Vec::with_capacity(limit.saturating_mul(2));
-            let mut stats = ScanStats::default();
-            for snapshot in &snapshots {
-                records.extend(snapshot.scan(&spec, &mut stats)?);
-                records
-                    .sort_by_key(|record| (record.timestamp_ns, record.partition, record.offset));
-                if !direction.is_forward() {
-                    records.reverse();
-                }
-                records.truncate(limit);
-            }
-            Ok::<_, WalError>((records, stats))
+            scan_views(&snapshots, &spec)
         })
         .await
         .map_err(|error| BrokerError::Query(error.to_string()))?;
@@ -428,6 +415,25 @@ impl Broker {
             Ok(())
         }
     }
+}
+
+pub(crate) fn scan_views(
+    snapshots: &[PublishedWal],
+    spec: &QuerySpec,
+) -> Result<(Vec<StoredRecord>, ScanStats), WalError> {
+    let direction = spec.direction;
+    let limit = spec.limit;
+    let mut records = Vec::with_capacity(limit.saturating_mul(2));
+    let mut stats = ScanStats::default();
+    for snapshot in snapshots {
+        records.extend(snapshot.scan(spec, &mut stats)?);
+        records.sort_by_key(|record| (record.timestamp_ns, record.partition, record.offset));
+        if !direction.is_forward() {
+            records.reverse();
+        }
+        records.truncate(limit);
+    }
+    Ok((records, stats))
 }
 
 // One dedicated thread owns each receiver. poll_recv registers this waker
@@ -630,6 +636,11 @@ pub fn stable_partition(labels: &BTreeMap<String, String>, partitions: usize) ->
 
 fn ensure_manifest(data_dir: &Path, partitions: usize) -> Result<(), BrokerError> {
     fs::create_dir_all(data_dir)?;
+    if data_dir.join("raft.redb").try_exists()? {
+        return Err(BrokerError::Unavailable(
+            "a cluster directory cannot be opened in single-node mode".to_owned(),
+        ));
+    }
     let path = data_dir.join("manifest.json");
     if path.exists() {
         let bytes = fs::read(&path)?;

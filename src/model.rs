@@ -20,7 +20,7 @@ pub struct AppendRecord {
     pub line: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PendingRecord {
     pub timestamp_ns: i64,
     pub labels: BTreeMap<String, String>,

@@ -118,7 +118,7 @@ async fn loki_push(
 }
 
 #[derive(Debug, Deserialize)]
-struct NativeQueryParams {
+pub(crate) struct NativeQueryParams {
     #[serde(default = "empty_selector")]
     selector: String,
     #[serde(default = "minimum_timestamp")]
@@ -132,18 +132,24 @@ struct NativeQueryParams {
     direction: Direction,
 }
 
+impl NativeQueryParams {
+    pub(crate) fn into_spec(self) -> Result<QuerySpec, ApiError> {
+        query_spec(
+            &self.selector,
+            self.start,
+            self.end,
+            self.limit,
+            self.contains,
+            self.direction,
+        )
+    }
+}
+
 async fn query_records(
     State(state): State<Arc<AppState>>,
     Query(params): Query<NativeQueryParams>,
 ) -> Result<Json<QueryResponse>, ApiError> {
-    let spec = query_spec(
-        &params.selector,
-        params.start,
-        params.end,
-        params.limit,
-        params.contains,
-        params.direction,
-    )?;
+    let spec = params.into_spec()?;
     let records = state
         .broker
         .query(spec)
@@ -317,7 +323,9 @@ async fn metrics(State(state): State<Arc<AppState>>) -> Result<Response, ApiErro
     Ok(([(header::CONTENT_TYPE, CONTENT_TYPE)], body).into_response())
 }
 
-fn validate_native_records(records: Vec<AppendRecord>) -> Result<Vec<PendingRecord>, ApiError> {
+pub(crate) fn validate_native_records(
+    records: Vec<AppendRecord>,
+) -> Result<Vec<PendingRecord>, ApiError> {
     if records.is_empty() {
         return Err(ApiError::invalid(
             "empty_batch",
@@ -574,7 +582,7 @@ impl Drop for TailSubscriberGuard {
 }
 
 #[derive(Debug)]
-struct ApiError {
+pub(crate) struct ApiError {
     status: StatusCode,
     code: &'static str,
     message: String,

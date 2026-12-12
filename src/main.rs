@@ -39,6 +39,9 @@ struct Cli {
 enum Command {
     /// Run the `EmberLog` HTTP server.
     Serve(ServerConfig),
+    /// Run an experimental fixed-membership Raft voter on loopback.
+    #[cfg(feature = "cluster")]
+    Cluster(emberlog::cluster::ClusterArgs),
     /// Append one durable log record.
     Push(PushArgs),
     /// Query persisted records.
@@ -139,6 +142,8 @@ async fn main() -> Result<()> {
 
     match cli.command {
         Command::Serve(config) => serve(config).await,
+        #[cfg(feature = "cluster")]
+        Command::Cluster(args) => emberlog::cluster::serve(args, shutdown_signal()).await,
         Command::Push(args) => push(args).await,
         Command::Query(args) => query(args).await,
         Command::Tail(args) => tail(args).await,

@@ -202,12 +202,20 @@ impl WalWriter {
     ///
     /// Returns an error when serialization, rotation, writing, or offset assignment fails.
     pub fn append(&mut self, pending: PendingRecord) -> Result<(StoredRecord, usize), WalError> {
+        self.append_at(pending, now_ns())
+    }
+
+    pub(crate) fn append_at(
+        &mut self,
+        pending: PendingRecord,
+        ingested_at_ns: i64,
+    ) -> Result<(StoredRecord, usize), WalError> {
         let record = StoredRecord {
             version: RECORD_VERSION,
             partition: self.view.partition,
             offset: self.view.next_offset,
             timestamp_ns: pending.timestamp_ns,
-            ingested_at_ns: now_ns(),
+            ingested_at_ns,
             labels: pending.labels,
             line: pending.line,
         };
