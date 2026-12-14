@@ -6,12 +6,24 @@ A writer can finish a disk sync just before the process dies. If the reply never
 
 | Evidence | Result |
 | --- | --- |
-| [Replicated failover](docs/CLUSTER.md) | **96 of 96** acknowledged records survived leader loss and full restart in all five runs, including one with five voters. A minority declined both writes and data reads. |
+| [Snapshot recovery](docs/benchmarks/replication-lifecycle.json) | **336 records verified** across a 3 → 5 → 3 voter change. A replica at index 7 installed snapshot 13 after the leader purged through index 11. |
+| [Replicated failover](docs/CLUSTER.md) | **96 of 96** acknowledged records survived leader loss and full restart in each of the three- and five-voter demos. A minority declined both writes and data reads. |
 | [Forced restart](scripts/crash-demo.sh) | Recovered **40 of 40 acknowledged records** across four partitions in a local run, including rotated segments. |
 | [Release workload](docs/benchmarks/README.md) | Historical ingestion baseline, **36,240 records/s** median across five local runs at 100 records per request on APFS. |
 | [Latest ten from one service](docs/benchmarks/indexed-queries.md) | At **10 million records**, the indexed scanner decoded **196 frames** versus 7,216,624 with segment pruning alone. Both builds returned identical records on the same time-ordered WAL. |
 | [Recovery evidence](docs/recovery-evidence.md) | **2,577 WAL file states** tested, including every byte boundary of a final frame and every payload bit in two committed frames. |
 | [Network partition](src/cluster/partition_test.rs) | Two voters made progress while the original leader was isolated. After healing, the old leader discarded its conflicting suffix and all three agreed on the committed records. |
+
+## Watch a live cluster
+
+```bash
+cargo build --release --locked --features cluster
+python3 scripts/dashboard_demo.py
+```
+
+Open the printed URL to watch three local voters handle synthetic traffic. The [console](docs/DASHBOARD.md) charts ingestion and append latency, streams committed logs, and shows partition storage, replication lag and snapshot progress. Choose **Recovery** to step through a recorded leader failure. On an existing server, open `/dashboard`.
+
+![EmberLog dashboard showing a live three-voter synthetic workload](docs/console.png)
 
 ## Replicated failover
 
@@ -24,7 +36,13 @@ python3 scripts/cluster_demo.py --voters 5
 
 By default, the script starts three loopback processes, kills the elected leader and checks that the new leader can read the original records and accept more writes. It then takes away the majority, restores the voters and restarts the whole group. Each run checks exact record content, timestamps, partition offsets and ordering.
 
-This experiment uses fixed membership on one trusted machine. It keeps the entire Raft log. There is no cross-host fault tolerance in this setup. See the [cluster guide](docs/CLUSTER.md), [storage decision](docs/adr/0003-replicated-mode.md) and [recorded runs](docs/benchmarks/raft-recovery.json).
+For the full membership and snapshot experiment, install OpenSSL and run the following command.
+
+```bash
+python3 -B scripts/replication_demo.py
+```
+
+The [replication demo](scripts/replication_demo.py) admits two learners, rejects promotion while one is offline, expands the voter set, and forces a replica to recover from a snapshot. It then changes back to three voters and restarts all five processes. The [recorded result](docs/benchmarks/replication-lifecycle.json) is from a single machine. Peers can communicate across hosts using mutual TLS. Physical host failure has not been tested. See the [cluster guide](docs/CLUSTER.md) and [storage decision](docs/adr/0004-replication-lifecycle.md).
 
 ## Crash-recovery demonstration
 
@@ -110,7 +128,7 @@ cargo run --locked -- query --selector '{service="checkout"}'
 curl --fail http://127.0.0.1:3100/metrics
 ```
 
-EmberLog offers native HTTP ingestion, equality selectors, time ranges, live server-sent events, Prometheus metrics and a subset of the Loki JSON API. It binds to loopback by default. The server has no built-in authentication or TLS.
+EmberLog offers native HTTP ingestion, equality selectors, time ranges, live server-sent events, Prometheus metrics and a subset of the Loki JSON API. It binds to loopback by default. The default client API has no authentication or TLS. The separate Raft peer listener supports mutual TLS.
 
 The default [single-node design](docs/adr/0001-single-node-v01.md) fixes the partition count for the lifetime of the data directory. Offsets and ordering are local to a partition. The default server has no replication, automatic retention, global ordering or cross-partition transaction. The experimental command uses separate directories and a different acknowledgement contract.
 

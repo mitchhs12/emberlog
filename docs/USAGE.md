@@ -4,6 +4,10 @@ This guide covers the default server. The experimental [cluster guide](CLUSTER.m
 
 [Project overview](../README.md) · [Crash demo](../README.md#crash-recovery-demonstration) · [Benchmark method](benchmarks/README.md)
 
+## Observability
+
+Use [the console](DASHBOARD.md) at `/dashboard` on the broker listener for throughput, latency, log streaming and storage. In cluster mode, the console also displays Raft progress.
+
 ## Quick start
 
 The repository pins Rust 1.91.1. Start a local node on the default loopback address.

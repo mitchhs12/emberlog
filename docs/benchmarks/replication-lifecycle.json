@@ -1,0 +1,126 @@
+{
+  "revision": "7233e04209417cfa1dac7637fc0780bab9ceec54",
+  "build": "cargo build --locked --release --features cluster",
+  "rustc": "rustc 1.91.1 (ed61e7d7e 2025-11-07)",
+  "scope": "Local macOS processes with separate journals, IPv4 loopback listeners and disposable test data",
+  "scripts/replication_demo.py": {
+    "voter_history": [
+      [
+        1,
+        2,
+        3
+      ],
+      [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      [
+        1,
+        2,
+        5
+      ]
+    ],
+    "rejected_clients": [
+      "no_certificate",
+      "unknown_peer_id"
+    ],
+    "missing_and_wrong_token_rejected": true,
+    "premature_promotion_rejected": true,
+    "offline_promotion_rejected": true,
+    "retired_and_rejoined": 3,
+    "offline_node": 5,
+    "offline_last_log": 7,
+    "leader_purged": 11,
+    "installed_snapshot": 13,
+    "restart_offsets": [
+      76,
+      76,
+      76,
+      76
+    ],
+    "final_offsets": [
+      84,
+      84,
+      84,
+      84
+    ],
+    "verified_records": 336
+  },
+  "scripts/cluster_demo.py": [
+    {
+      "voters": 3,
+      "removed_at_failover": [
+        1
+      ],
+      "leader_before": 1,
+      "leader_after_failover": 2,
+      "term_before": 1,
+      "term_after_failover": 2,
+      "follower_write": 503,
+      "minority_write": 503,
+      "minority_read": 503,
+      "caught_up_offsets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "restart_offsets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "acknowledged_records": 96,
+      "verified_after_restart": 96,
+      "unacknowledged_records": 0
+    },
+    {
+      "voters": 5,
+      "removed_at_failover": [
+        1,
+        2
+      ],
+      "leader_before": 1,
+      "leader_after_failover": 3,
+      "term_before": 1,
+      "term_after_failover": 2,
+      "follower_write": 503,
+      "minority_write": 503,
+      "minority_read": 503,
+      "caught_up_offsets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "restart_offsets": [
+        24,
+        24,
+        24,
+        24
+      ],
+      "acknowledged_records": 96,
+      "verified_after_restart": 96,
+      "unacknowledged_records": 0
+    }
+  ],
+  "scripts/dashboard_smoke.py": {
+    "modes": [
+      "fsync",
+      "quorum"
+    ],
+    "requests_per_mode": 1,
+    "acknowledged_records_per_mode": 16,
+    "matched_sse_records_per_mode": 16,
+    "open_tail_drained_on_sigterm": true
+  },
+  "scripts/crash-demo.sh": {
+    "acknowledged": 40,
+    "recovered": 40,
+    "partitions": 4
+  }
+}

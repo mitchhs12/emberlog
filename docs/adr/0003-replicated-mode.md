@@ -1,6 +1,6 @@
 # ADR 0003. Isolate replication behind an opt-in command
 
-**Status** Experimental. [ADR 0001](0001-single-node-v01.md) still governs the default server. The two commands have different storage formats and acknowledgement contracts.
+**Status** Historical. [ADR 0004](0004-replication-lifecycle.md) supersedes the initial transport, membership and recovery policies. [ADR 0001](0001-single-node-v01.md) still governs the default server. The two commands have different storage formats and acknowledgement contracts.
 
 ## Decision
 

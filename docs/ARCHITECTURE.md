@@ -1,6 +1,6 @@
 # EmberLog architecture
 
-This document describes the default single-node `serve` command. For the isolated Raft experiment, see the [cluster guide](CLUSTER.md) and [replicated storage decision](adr/0003-replicated-mode.md).
+This document describes the default single-node `serve` command. For the isolated Raft experiment, see the [cluster guide](CLUSTER.md) and [replicated storage decision](adr/0004-replication-lifecycle.md).
 
 ## Goals
 
@@ -127,8 +127,9 @@ Queries validate the frames they read. Corruption in a skipped block may go unno
 - `GET /readyz` reports whether the broker can serve traffic.
 - `GET /v1/partitions` exposes per-partition offsets, segment counts, queue depth, and health.
 - `GET /metrics` exposes Prometheus metrics.
+- `GET /dashboard` serves the [embedded console](DASHBOARD.md).
 
-The default bind address is loopback. EmberLog has no authentication or TLS termination and should not be exposed directly to an untrusted network.
+The default single-node listener uses loopback and has no client authentication or TLS. Keep it off untrusted networks.
 
 ## Failure boundaries
 
@@ -144,4 +145,4 @@ The default bind address is loopback. EmberLog has no authentication or TLS term
 
 ## Evolution
 
-Recovery time and index memory are the costs to measure before adding persistent indexes or retention. The [Raft experiment](CLUSTER.md) uses the same query engine with a separate replicated journal. Snapshot transfer and dynamic membership remain open.
+Recovery time and index memory are the costs to measure before adding persistent indexes or retention. The [Raft experiment](CLUSTER.md) uses the same query engine with a separate replicated journal. It transfers file-backed snapshots, compacts covered Raft entries and supports voter changes within an ordered peer catalog.
