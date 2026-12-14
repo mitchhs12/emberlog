@@ -91,7 +91,7 @@ impl RaftNetwork<TypeConfig> for Link {
         InstallSnapshotResponse<u64>,
         RPCError<u64, BasicNode, RaftError<u64, InstallSnapshotError>>,
     > {
-        unreachable!("snapshot transfer disabled")
+        unreachable!("test stays below automatic snapshot threshold")
     }
 }
 
@@ -126,7 +126,7 @@ async fn isolated_leader_loses_its_uncommitted_suffix_after_healing() -> Result<
     let mut voters = BTreeMap::new();
     for id in 1_u64..=3 {
         let store = store::Store::open(&dir.path().join(format!("{id}.redb")), &id.to_le_bytes())?;
-        let (machine, view) = machine::Machine::create()?;
+        let (machine, view) = machine::Machine::create(store.clone())?;
         let raft = Raft::new(
             id,
             raft_config()?,

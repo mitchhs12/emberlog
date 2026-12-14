@@ -5,6 +5,7 @@ pub mod broker;
 #[cfg(feature = "cluster")]
 pub mod cluster;
 pub mod config;
+mod dashboard;
 pub mod metrics;
 pub mod model;
 pub mod query;

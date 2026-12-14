@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>EmberLog · Console</title>
+    <link rel="icon" href="/dashboard/mark.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/dashboard/style.css" />
+    <script defer src="/dashboard/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap top">
+        <a href="#overview" class="brand"
+          ><img src="/dashboard/mark.svg" alt="" width="33" height="36" />EmberLog</a
+        >
+        <nav aria-label="Console">
+          <a href="#overview" data-page="overview"><i data-icon="grid"></i>Overview</a>
+          <a href="#logs" data-page="logs"><i data-icon="logs"></i>Log stream</a>
+          <a href="#replication" data-page="replication"><i data-icon="network"></i>Replication</a>
+          <a href="#recovery" data-page="recovery"><i data-icon="replay"></i>Recovery</a>
+        </nav>
+        <div class="topright">
+          <span id="connection" role="status" class="status">Connecting</span>
+          <button id="theme" class="iconbtn" title="Switch theme" aria-label="Switch theme">
+            <i data-icon="sun"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="heading">
+        <div>
+          <h1 id="title">Broker overview</h1>
+          <div class="subline" id="identity">Reading local broker…</div>
+        </div>
+        <div class="tools" id="tools">
+          <label id="rangeField" class="control"
+            ><i data-icon="clock"></i
+            ><select id="range" aria-label="Chart history">
+              <option value="60">Last 1 minute</option>
+              <option value="180">Last 3 minutes</option>
+              <option value="300">Last 5 minutes</option></select
+            ><i data-icon="down"></i
+          ></label>
+          <button id="pause"><i data-icon="pause"></i>Pause</button>
+          <button class="iconbtn" id="refresh" title="Refresh now" aria-label="Refresh now">
+            <i data-icon="refresh"></i>
+          </button>
+        </div>
+      </div>
+      <div id="banner" role="alert" hidden></div>
+      <section id="overview" aria-label="Overview">
+        <div class="summary panel" id="summary"></div>
+        <div class="pair charts">
+          <article class="panel">
+            <div class="panelhead">
+              <h2>Ingestion rate</h2>
+              <span class="caption" id="rateLegend"></span>
+            </div>
+            <div class="chart" id="rate" role="img" aria-label="Acknowledged records per second"></div>
+          </article>
+          <article class="panel">
+            <div class="panelhead">
+              <h2>Append latency <span class="unit">ms</span></h2>
+              <div class="legend" id="legend" aria-label="Latency series"></div>
+            </div>
+            <div
+              class="chart"
+              id="latency"
+              role="img"
+              aria-label="Median, 95th and 99th percentile server acknowledgement times"
+            ></div>
+          </article>
+        </div>
+        <div class="pair lower">
+          <article class="panel">
+            <div class="panelhead">
+              <h2>Partition storage</h2>
+              <span class="caption" id="segmentCount"></span>
+            </div>
+            <div class="tablewrap">
+              <table class="partitions">
+                <thead>
+                  <tr>
+                    <th>Partition</th>
+                    <th>Records</th>
+                    <th>WAL size</th>
+                    <th>Segments</th>
+                    <th aria-label="Details"></th>
+                  </tr>
+                </thead>
+                <tbody id="parts"></tbody>
+              </table>
+            </div>
+          </article>
+          <article class="panel" id="nodePanel"></article>
+        </div>
+      </section>
+      <section id="replication" hidden aria-label="Replication"></section>
+      <section id="recovery" hidden aria-label="Recorded recovery exercise"></section>
+      <section id="logs" class="panel" aria-label="Logs">
+        <div class="panelhead logheader">
+          <h2 id="logTitle">Recent logs</h2>
+          <a id="allLogs" class="link" href="#logs">View stream <i data-icon="arrow"></i></a>
+          <div id="filters" hidden>
+            <label class="control search"
+              ><i data-icon="search"></i
+              ><input
+                type="search"
+                id="search"
+                placeholder="Filter lines or labels"
+                aria-label="Filter lines or labels"
+                maxlength="200"
+            /></label>
+            <label class="control"
+              ><select id="level" aria-label="Level">
+                <option value="">All levels</option>
+                <option>INFO</option>
+                <option>WARN</option>
+                <option>ERROR</option>
+                <option>DEBUG</option>
+                <option>TRACE</option></select
+              ><i data-icon="down"></i
+            ></label>
+            <label class="control"
+              ><select id="partition" aria-label="Partition">
+                <option value="">All partitions</option></select
+              ><i data-icon="down"></i
+            ></label>
+            <button id="clearFilters">Clear</button>
+          </div>
+        </div>
+        <p class="note" id="logInfo" hidden></p>
+        <div class="tablewrap" id="logRows"></div>
+      </section>
+      <footer><span id="foot"></span><span id="updated"></span></footer>
+    </main>
+    <dialog id="detail" aria-labelledby="detailTitle">
+      <div class="panelhead">
+        <h2 id="detailTitle">Details</h2>
+        <button class="iconbtn" aria-label="Close details" id="close"><i data-icon="close"></i></button>
+      </div>
+      <div id="detailContent"></div>
+    </dialog>
+    <noscript>This console needs JavaScript. Use the broker's HTTP endpoints for direct access.</noscript>
+  </body>
+</html>

@@ -126,7 +126,7 @@ impl PublishedWal {
         self.sealed.len() + 1
     }
 
-    fn segments(&self) -> impl DoubleEndedIterator<Item = &SegmentMeta> {
+    pub(crate) fn segments(&self) -> impl DoubleEndedIterator<Item = &SegmentMeta> {
         self.sealed
             .iter()
             .chain(std::iter::once(self.active.as_ref()))
@@ -549,7 +549,7 @@ fn recover_segments(
     Ok((segments, expected_offset, report))
 }
 
-fn encode_frame(record: &StoredRecord) -> Result<Vec<u8>, WalError> {
+pub(crate) fn encode_frame(record: &StoredRecord) -> Result<Vec<u8>, WalError> {
     let payload = serde_json::to_vec(record)?;
     if payload.len() > MAX_FRAME_PAYLOAD {
         return Err(WalError::RecordTooLarge {
@@ -573,8 +573,8 @@ fn encode_frame(record: &StoredRecord) -> Result<Vec<u8>, WalError> {
     Ok(frame)
 }
 
-fn read_frame(
-    reader: &mut File,
+pub(crate) fn read_frame(
+    reader: &mut impl Read,
     remaining: u64,
     path: &Path,
     position: u64,

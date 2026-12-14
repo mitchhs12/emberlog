@@ -1,18 +1,27 @@
-//! The Raft journal is the durable source of truth. With snapshots disabled,
-//! replay always starts at index zero. A missing prefix is a storage error.
+//! A durable checkpoint plus contiguous Raft suffix is the source of truth.
+//! Publish a synced, immutable file before committing its pointer in redb.
 
-use std::{fmt::Debug, io, ops::RangeBounds, path::Path, sync::Arc};
+use std::{
+    fmt::Debug,
+    fs::{self, File},
+    io,
+    ops::RangeBounds,
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
 
 use anyhow::{Context, Result, ensure};
 use openraft::{
-    ErrorSubject, ErrorVerb, LogState, RaftLogReader, StorageError, Vote,
+    BasicNode, ErrorSubject, ErrorVerb, LogState, RaftLogReader, SnapshotMeta, StorageError, Vote,
     storage::{LogFlushed, RaftLogStorage},
 };
 use redb::{
     Database, Durability, ReadableTable, ReadableTableMetadata, TableDefinition, WriteTransaction,
 };
 use serde::de::DeserializeOwned;
-use tokio::sync::Mutex;
+use sha2::{Digest, Sha256};
+use tokio::sync::{Mutex, watch};
 
 use super::{Entry, LogId, TypeConfig};
 
@@ -21,6 +30,12 @@ const LOG: TableDefinition<u64, &[u8]> = TableDefinition::new("raft_log_v1");
 const IDENTITY: &str = "identity";
 const VOTE: &str = "vote";
 const COMMITTED: &str = "committed";
+// Older, uncompacted journals have neither optional key.
+const PURGED: &str = "purged";
+const SNAPSHOT: &str = "snapshot";
+pub(super) const SNAPSHOT_DIR: &str = "raft-snapshots";
+const STAGING_PREFIX: &str = "emberlog-staging-";
+pub(super) type Meta = SnapshotMeta<u64, BasicNode>;
 
 type StorageResult<T> = Result<T, StorageError<u64>>;
 
@@ -28,6 +43,8 @@ type StorageResult<T> = Result<T, StorageError<u64>>;
 pub(super) struct Store {
     db: Arc<Database>,
     writes: Arc<Mutex<()>>,
+    pub(super) directory: Arc<PathBuf>,
+    pub(super) receiving: watch::Sender<bool>,
 }
 
 impl Store {
@@ -64,19 +81,118 @@ impl Store {
         );
         let _: Option<Vote<u64>> = metadata(&meta, VOTE)?;
         let logs = transaction.open_table(LOG)?;
+        let purged = optional::<LogId>(&meta, PURGED)?;
+        let snapshot = optional::<Meta>(&meta, SNAPSHOT)?;
+        let covered = snapshot.as_ref().and_then(|s| s.last_log_id);
+        let committed = metadata::<LogId>(&meta, COMMITTED)?;
+        ensure!(
+            purged <= covered
+                && covered <= committed
+                && purged.map(|id| id.index) <= covered.map(|id| id.index)
+                && covered.map(|id| id.index) <= committed.map(|id| id.index),
+            "invalid Raft snapshot boundary"
+        );
         if let Some((key, _)) = logs.last()? {
+            let first = next_index(purged)?;
             ensure!(
-                key.value().checked_add(1) == Some(logs.len()?),
+                logs.first()?.context("missing first log")?.0.value() == first
+                    && key
+                        .value()
+                        .checked_sub(first)
+                        .and_then(|n| n.checked_add(1))
+                        == Some(logs.len()?),
                 "non-contiguous Raft log"
             );
         }
-        if let Some(id) = metadata(&meta, COMMITTED)? {
-            verify_commit(&logs, id)?;
+        for id in [covered, committed].into_iter().flatten() {
+            verify_commit(&logs, purged, id)?;
         }
+
+        let directory = snapshot_directory(path, identity, snapshot.as_ref())?;
         Ok(Self {
             db: Arc::new(db),
             writes: Arc::default(),
+            directory: Arc::new(directory),
+            receiving: watch::channel(false).0,
         })
+    }
+
+    pub(super) fn snapshot(&self) -> Result<Option<(Meta, File)>> {
+        let tx = self.db.begin_read()?;
+        let Some(meta) = optional::<Meta>(&tx.open_table(META)?, SNAPSHOT)? else {
+            return Ok(None);
+        };
+        let path = snapshot_path(&self.directory, &meta)?;
+        ensure!(path.symlink_metadata()?.is_file(), "invalid snapshot file");
+        let file = File::open(path)?;
+        Ok(Some((meta, file)))
+    }
+
+    // The state machine serializes publication and opening a snapshot for transfer.
+    // Never unlink a referenced file before the replacement transaction commits.
+    pub(super) async fn publish(
+        &self,
+        file: tempfile::NamedTempFile,
+        snapshot: Meta,
+        install: bool,
+    ) -> StorageResult<()> {
+        let dir = self.directory.clone();
+        let retired = self
+            .write(
+                ErrorSubject::Snapshot(Some(snapshot.signature())),
+                move |tx| {
+                    let mut meta = tx.open_table(META)?;
+                    let mut logs = tx.open_table(LOG)?;
+                    let committed = metadata::<LogId>(&meta, COMMITTED)?;
+                    let id = snapshot.last_log_id.context("empty snapshot")?;
+                    let previous = optional::<Meta>(&meta, SNAPSHOT)?;
+                    if let Some(ref old) = previous {
+                        ensure!(
+                            old == &snapshot
+                                || old.last_log_id.is_some_and(|prior| prior.index < id.index),
+                            "stale or conflicting snapshot"
+                        );
+                    }
+                    if install {
+                        ensure!(
+                            committed.is_none_or(|prev| id.index > prev.index && id > prev),
+                            "snapshot would rewind committed state"
+                        );
+                        // OpenRaft has already truncated conflicts before dispatching
+                        // install. A matching local uncommitted suffix can be retained.
+                        if let Some((last, _)) = logs.last()? {
+                            if last.value() >= id.index {
+                                verify_commit(&logs, optional(&meta, PURGED)?, id)?;
+                            }
+                        }
+                        logs.retain_in(..=id.index, |_, _| false)?;
+                        meta.insert(PURGED, serde_json::to_vec(&id)?.as_slice())?;
+                        meta.insert(COMMITTED, serde_json::to_vec(&id)?.as_slice())?;
+                    } else {
+                        ensure!(
+                            committed.is_some_and(|c| c.index >= id.index),
+                            "cannot snapshot uncommitted logs"
+                        );
+                        verify_commit(&logs, optional(&meta, PURGED)?, id)?;
+                    }
+                    let path = snapshot_path(&dir, &snapshot)?;
+                    if previous.as_ref() != Some(&snapshot) {
+                        file.persist_noclobber(&path)?;
+                        File::open(dir.as_path())?.sync_all()?;
+                    }
+                    meta.insert(SNAPSHOT, serde_json::to_vec(&snapshot)?.as_slice())?;
+                    Ok(previous.filter(|old| old != &snapshot))
+                },
+            )
+            .await?;
+        if let Some(old) = retired {
+            if let Ok(path) = snapshot_path(&self.directory, &old) {
+                if let Err(error) = tokio::fs::remove_file(path).await {
+                    tracing::warn!(%error, "could not reclaim previous snapshot");
+                }
+            }
+        }
+        Ok(())
     }
 
     async fn read<T: Send + 'static>(
@@ -91,11 +207,11 @@ impl Store {
         .await
     }
 
-    async fn write(
+    async fn write<T: Send + 'static>(
         &self,
         subject: ErrorSubject<u64>,
-        operation: impl FnOnce(&WriteTransaction) -> Result<()> + Send + 'static,
-    ) -> StorageResult<()> {
+        operation: impl FnOnce(&WriteTransaction) -> Result<T> + Send + 'static,
+    ) -> StorageResult<T> {
         // Acquire before scheduling work so concurrent votes, appends and
         // truncations cannot be reordered by the blocking pool. The job owns
         // the guard even if its caller drops the future mid-commit.
@@ -105,9 +221,9 @@ impl Store {
             let _guard = guard;
             let mut transaction = db.begin_write()?;
             transaction.set_durability(Durability::Immediate);
-            operation(&transaction)?;
+            let result = operation(&transaction)?;
             transaction.commit()?;
-            Ok(())
+            Ok(result)
         })
         .await
     }
@@ -135,6 +251,98 @@ fn metadata<T: DeserializeOwned>(
     Ok(serde_json::from_slice(bytes.value())?)
 }
 
+fn staging_prefix(identity: &[u8]) -> String {
+    format!("{STAGING_PREFIX}{:x}-", Sha256::digest(identity))
+}
+
+pub(super) fn stage(dir: &Path) -> Result<tempfile::NamedTempFile> {
+    let prefix = staging_prefix(&fs::read(dir.join(".owner"))?);
+    Ok(tempfile::Builder::new()
+        .prefix(&prefix)
+        .rand_bytes(16)
+        .tempfile_in(dir)?)
+}
+
+// The journal lock excludes another publisher. An interruption before the
+// pointer commit may leave a staged file or an unreferenced immutable image.
+// Reclaim only our reserved names in a marked, journal-specific directory.
+fn snapshot_directory(path: &Path, identity: &[u8], current: Option<&Meta>) -> Result<PathBuf> {
+    let dir = if path.file_name().is_some_and(|name| name == "raft.redb") {
+        path.with_file_name(SNAPSHOT_DIR)
+    } else {
+        path.with_extension("snapshots")
+    };
+    fs::create_dir_all(&dir)?;
+    ensure!(
+        dir.symlink_metadata()?.is_dir(),
+        "invalid snapshot directory"
+    );
+    let active = current.map(|m| snapshot_path(&dir, m)).transpose()?;
+    if let Some(selected) = &active {
+        ensure!(
+            selected.symlink_metadata()?.is_file(),
+            "missing published snapshot"
+        );
+    }
+    let marker = dir.join(".owner");
+    if fs::read_dir(&dir)?.next().is_none() {
+        fs::write(&marker, identity)?;
+        File::open(path.parent().context("journal has no parent")?)?.sync_all()?;
+    }
+    ensure!(
+        marker.symlink_metadata()?.is_file() && fs::read(marker)? == identity,
+        "unrecognized snapshot directory"
+    );
+    let prefix = staging_prefix(identity);
+    for item in fs::read_dir(&dir)? {
+        let item = item?;
+        if !item.file_type()?.is_file() || active.as_ref() == Some(&item.path()) {
+            continue;
+        }
+        let name = item.file_name();
+        let name = name.to_string_lossy();
+        let staging = name.strip_prefix(&prefix).is_some_and(|suffix| {
+            suffix.len() == 16 && suffix.bytes().all(|b| b.is_ascii_alphanumeric())
+        });
+        let retired = match name.strip_suffix(".snap") {
+            Some(id) if id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()) => {
+                // Never remove a lookalike file merely because its name is hexadecimal.
+                super::machine::image::is_image(&item.path(), id)?
+            }
+            _ => false,
+        };
+        if staging || retired {
+            fs::remove_file(item.path())?;
+        }
+    }
+    Ok(dir)
+}
+
+fn snapshot_path(dir: &Path, meta: &Meta) -> Result<PathBuf> {
+    let id = &meta.snapshot_id;
+    ensure!(
+        id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invalid snapshot digest"
+    );
+    Ok(dir.join(format!("{id}.snap")))
+}
+
+fn optional<T: DeserializeOwned>(
+    table: &impl ReadableTable<&'static str, &'static [u8]>,
+    key: &str,
+) -> Result<Option<T>> {
+    Ok(table
+        .get(key)?
+        .map(|v| serde_json::from_slice(v.value()))
+        .transpose()?)
+}
+
+fn next_index(boundary: Option<LogId>) -> Result<u64> {
+    boundary.map_or(Ok(0), |id| {
+        id.index.checked_add(1).context("log index overflow")
+    })
+}
+
 fn decode(index: u64, bytes: &[u8]) -> Result<Entry> {
     let entry: Entry = serde_json::from_slice(bytes)?;
     ensure!(
@@ -144,7 +352,14 @@ fn decode(index: u64, bytes: &[u8]) -> Result<Entry> {
     Ok(entry)
 }
 
-fn verify_commit(logs: &impl ReadableTable<u64, &'static [u8]>, id: LogId) -> Result<()> {
+fn verify_commit(
+    logs: &impl ReadableTable<u64, &'static [u8]>,
+    purged: Option<LogId>,
+    id: LogId,
+) -> Result<()> {
+    if purged == Some(id) {
+        return Ok(());
+    }
     let stored = logs
         .get(id.index)?
         .context("committed Raft entry missing")?;
@@ -184,12 +399,13 @@ impl RaftLogStorage<TypeConfig> for Store {
     async fn get_log_state(&mut self) -> StorageResult<LogState<TypeConfig>> {
         self.read(ErrorSubject::Logs, |tx| {
             let logs = tx.open_table(LOG)?;
+            let last_purged_log_id = optional(&tx.open_table(META)?, PURGED)?;
             let last_log_id = match logs.last()? {
                 Some((key, value)) => Some(decode(key.value(), value.value())?.log_id),
-                None => None,
+                None => last_purged_log_id,
             };
             Ok(LogState {
-                last_purged_log_id: None,
+                last_purged_log_id,
                 last_log_id,
             })
         })
@@ -234,7 +450,7 @@ impl RaftLogStorage<TypeConfig> for Store {
                 "Raft commit index regressed"
             );
             if let Some(id) = committed {
-                verify_commit(&tx.open_table(LOG)?, id)?;
+                verify_commit(&tx.open_table(LOG)?, optional(&meta, PURGED)?, id)?;
                 meta.insert(COMMITTED, serde_json::to_vec(&id)?.as_slice())?;
             }
             Ok(())
@@ -251,10 +467,12 @@ impl RaftLogStorage<TypeConfig> for Store {
         let result = self
             .write(ErrorSubject::Logs, move |tx| {
                 let mut logs = tx.open_table(LOG)?;
+                let base = next_index(optional(&tx.open_table(META)?, PURGED)?)?;
                 // Conflicts must be resolved by a separate, checked truncate.
                 for entry in entries {
                     ensure!(
-                        entry.log_id.index == logs.len()?,
+                        entry.log_id.index
+                            == base.checked_add(logs.len()?).context("log overflow")?,
                         "non-contiguous Raft append"
                     );
                     logs.insert(entry.log_id.index, serde_json::to_vec(&entry)?.as_slice())?;
@@ -284,12 +502,44 @@ impl RaftLogStorage<TypeConfig> for Store {
         .await
     }
 
-    async fn purge(&mut self, _: LogId) -> StorageResult<()> {
-        Err(StorageError::from_io_error(
-            ErrorSubject::Logs,
-            ErrorVerb::Delete,
-            io::Error::other("Raft log purge requires durable snapshots"),
-        ))
+    async fn purge(&mut self, id: LogId) -> StorageResult<()> {
+        // OpenRaft 0.9 dispatches install to the SM worker and sends purge to
+        // the log store concurrently. Never hold the writer lock while waiting.
+        let mut receiving = self.receiving.subscribe();
+        let pending = *receiving.borrow_and_update();
+        if pending
+            && self
+                .read_committed()
+                .await?
+                .is_none_or(|last| last.index < id.index)
+        {
+            let _ = tokio::time::timeout(Duration::from_secs(120), receiving.changed()).await;
+        }
+        let directory = self.directory.clone();
+        self.write(ErrorSubject::Logs, move |tx| {
+            let mut meta = tx.open_table(META)?;
+            let previous = optional::<LogId>(&meta, PURGED)?;
+            if previous == Some(id) {
+                return Ok(());
+            }
+            let snapshot =
+                optional::<Meta>(&meta, SNAPSHOT)?.context("purge requires a durable snapshot")?;
+            ensure!(
+                snapshot
+                    .last_log_id
+                    .is_some_and(|last| last.index >= id.index)
+                    && snapshot_path(&directory, &snapshot)?
+                        .symlink_metadata()?
+                        .is_file(),
+                "purge is not covered by a snapshot"
+            );
+            let mut logs = tx.open_table(LOG)?;
+            verify_commit(&logs, previous, id)?;
+            logs.retain_in(..=id.index, |_, _| false)?;
+            meta.insert(PURGED, serde_json::to_vec(&id)?.as_slice())?;
+            Ok(())
+        })
+        .await
     }
 }
 

@@ -34,6 +34,8 @@ use crate::{
 pub struct AppState {
     pub broker: Broker,
     max_body_bytes: usize,
+    monitor: crate::dashboard::Monitor,
+    stopping: tokio::sync::watch::Sender<bool>,
 }
 
 impl AppState {
@@ -41,7 +43,14 @@ impl AppState {
         Self {
             broker,
             max_body_bytes: config.max_body_bytes,
+            monitor: crate::dashboard::Monitor::new(),
+            stopping: tokio::sync::watch::channel(false).0,
         }
+    }
+
+    /// End long-lived tails before waiting for the HTTP server to drain.
+    pub fn stop_streams(&self) {
+        self.stopping.send_replace(true);
     }
 }
 
@@ -49,6 +58,8 @@ pub fn router(state: AppState) -> Router {
     let max_body_bytes = state.max_body_bytes;
     Router::new()
         .route("/", get(index))
+        .merge(crate::dashboard::routes())
+        .route("/dashboard/data", get(dashboard_data))
         .route("/v1/records", post(append_records).get(query_records))
         .route("/v1/tail", get(tail_records))
         .route("/v1/partitions", get(partitions))
@@ -62,6 +73,12 @@ pub fn router(state: AppState) -> Router {
         .with_state(Arc::new(state))
 }
 
+async fn dashboard_data(State(state): State<Arc<AppState>>) -> Response {
+    state
+        .monitor
+        .response(&state.broker.dashboard_partitions(), None)
+}
+
 async fn index() -> Json<Value> {
     Json(json!({
         "name": "EmberLog",
@@ -71,6 +88,7 @@ async fn index() -> Json<Value> {
             "ingest": ["POST /v1/records", "POST /loki/api/v1/push"],
             "query": ["GET /v1/records", "GET /loki/api/v1/query_range"],
             "tail": "GET /v1/tail",
+            "dashboard": "/dashboard",
             "operations": ["GET /v1/partitions", "GET /healthz", "GET /readyz", "GET /metrics"]
         }
     }))
@@ -85,10 +103,13 @@ async fn append_records(
         state.broker.metrics().observe_ingest("invalid", 0);
     })?;
     let accepted = records.len();
+    let started = std::time::Instant::now();
     let positions = state.broker.append(records).await.map_err(|error| {
+        state.monitor.failed();
         observe_broker_ingest_error(state.broker.metrics(), &error);
         ApiError::from_broker(error)
     })?;
+    state.monitor.ack(accepted, started.elapsed());
     state.broker.metrics().observe_ingest("success", 0);
 
     Ok((
@@ -109,10 +130,14 @@ async fn loki_push(
     let records = validate_loki_push(payload).inspect_err(|_| {
         state.broker.metrics().observe_ingest("invalid", 0);
     })?;
+    let accepted = records.len();
+    let started = std::time::Instant::now();
     state.broker.append(records).await.map_err(|error| {
+        state.monitor.failed();
         observe_broker_ingest_error(state.broker.metrics(), &error);
         ApiError::from_broker(error)
     })?;
+    state.monitor.ack(accepted, started.elapsed());
     state.broker.metrics().observe_ingest("success", 0);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -221,7 +246,7 @@ async fn loki_query_range(
 }
 
 #[derive(Debug, Deserialize)]
-struct TailParams {
+pub(crate) struct TailParams {
     #[serde(default = "empty_selector")]
     selector: String,
     contains: Option<String>,
@@ -230,7 +255,23 @@ struct TailParams {
 async fn tail_records(
     State(state): State<Arc<AppState>>,
     Query(params): Query<TailParams>,
-) -> Result<Sse<impl futures_util::Stream<Item = Result<Event, Infallible>>>, ApiError> {
+) -> Result<Response, ApiError> {
+    tail_response(
+        params,
+        state.broker.subscribe(),
+        Some(state.broker.metrics().clone()),
+        state.stopping.subscribe(),
+        || true,
+    )
+}
+
+pub(crate) fn tail_response(
+    params: TailParams,
+    mut receiver: tokio::sync::broadcast::Receiver<crate::model::StoredRecord>,
+    metrics: Option<Metrics>,
+    mut stopping: tokio::sync::watch::Receiver<bool>,
+    active: impl Fn() -> bool + Send + 'static,
+) -> Result<Response, ApiError> {
     let selector = parse_selector(&params.selector)
         .map_err(|error| ApiError::invalid("invalid_selector", error.to_string()))?;
     let spec = QuerySpec {
@@ -241,18 +282,28 @@ async fn tail_records(
         limit: 1,
         direction: Direction::Forward,
     };
-    let mut receiver = state.broker.subscribe();
-    let metrics = state.broker.metrics().clone();
-    metrics.inc_tail_subscribers();
-    let guard = TailSubscriberGuard(metrics.clone());
+    let guard = metrics.as_ref().map(|metrics| {
+        metrics.inc_tail_subscribers();
+        TailSubscriberGuard(metrics.clone())
+    });
 
     let events = stream! {
         let _guard = guard;
-        loop {
-            match receiver.recv().await {
+        while !*stopping.borrow() {
+            let event = tokio::select! {
+                biased;
+                _ = stopping.changed() => break,
+                record = receiver.recv() => record,
+                () = tokio::time::sleep(std::time::Duration::from_secs(1)) => {
+                    if !active() {break;}
+                    continue;
+                }
+            };
+            if !active() { break; }
+            match event {
                 Ok(record) if spec.matches(&record) => {
                     match serde_json::to_string(&record) {
-                        Ok(data) => yield Ok(Event::default()
+                        Ok(data) => yield Ok::<_, Infallible>(Event::default()
                             .event("record")
                             .id(format!("{}:{}", record.partition, record.offset))
                             .data(data)),
@@ -267,8 +318,10 @@ async fn tail_records(
                     let tokio::sync::broadcast::error::RecvError::Lagged(skipped) = broadcast_error else {
                         unreachable!()
                     };
-                    metrics.add_tail_lagged(skipped);
-                    yield Ok(Event::default()
+                    if let Some(metrics) = &metrics {
+                        metrics.add_tail_lagged(skipped);
+                    }
+                    yield Ok::<_, Infallible>(Event::default()
                         .event("lagged")
                         .data(json!({"skipped": skipped, "hint": "query the HTTP API to fill the gap"}).to_string()));
                 }
@@ -277,11 +330,13 @@ async fn tail_records(
         }
     };
 
-    Ok(Sse::new(events).keep_alive(
-        KeepAlive::new()
-            .interval(std::time::Duration::from_secs(15))
-            .text("keep-alive"),
-    ))
+    Ok(Sse::<_>::new(events)
+        .keep_alive(
+            KeepAlive::new()
+                .interval(std::time::Duration::from_secs(15))
+                .text("keep-alive"),
+        )
+        .into_response())
 }
 
 async fn partitions(State(state): State<Arc<AppState>>) -> Json<Vec<PartitionStatus>> {

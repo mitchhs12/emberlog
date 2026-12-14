@@ -39,7 +39,7 @@ struct Cli {
 enum Command {
     /// Run the `EmberLog` HTTP server.
     Serve(ServerConfig),
-    /// Run an experimental fixed-membership Raft voter on loopback.
+    /// Run a Raft node with an optional mutually authenticated peer listener.
     #[cfg(feature = "cluster")]
     Cluster(emberlog::cluster::ClusterArgs),
     /// Append one durable log record.
@@ -173,7 +173,8 @@ fn init_tracing(json_logs: bool) -> Result<()> {
 async fn serve(config: ServerConfig) -> Result<()> {
     config.validate()?;
     let broker = Broker::open(&config).context("failed to open EmberLog storage")?;
-    let app = router(AppState::new(broker.clone(), &config));
+    let state = AppState::new(broker.clone(), &config);
+    let app = router(state.clone());
     let listener = tokio::net::TcpListener::bind(config.bind)
         .await
         .with_context(|| format!("failed to bind {}", config.bind))?;
@@ -181,7 +182,10 @@ async fn serve(config: ServerConfig) -> Result<()> {
     info!(address = %listener.local_addr()?, "EmberLog is ready");
 
     let server_result = axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
+        .with_graceful_shutdown(async move {
+            shutdown_signal().await;
+            state.stop_streams();
+        })
         .await;
     info!("draining partition writers");
     broker

@@ -27,3 +27,4 @@ credentials
 .DS_Store
 **/raft.redb
 **/emberlog-view-*
+**/raft-snapshots

@@ -328,6 +328,24 @@ impl Broker {
         &self.inner.metrics
     }
 
+    pub(crate) fn dashboard_partitions(&self) -> Vec<crate::dashboard::Partition> {
+        self.inner
+            .partitions
+            .iter()
+            .map(|handle| {
+                let state = read_lock(&handle.state).clone();
+                let queue = handle
+                    .queue_capacity
+                    .saturating_sub(handle.sender.capacity());
+                crate::dashboard::partition(
+                    &state.wal,
+                    Some(queue),
+                    state.error.is_none() && !state.stopped,
+                )
+            })
+            .collect()
+    }
+
     pub fn partition_statuses(&self) -> Vec<PartitionStatus> {
         self.inner
             .partitions

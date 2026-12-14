@@ -36,3 +36,4 @@ __pycache__/
 # Experimental replicated state and rebuildable local projections
 raft.redb
 emberlog-view-*/
+raft-snapshots/

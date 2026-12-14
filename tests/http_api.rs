@@ -433,3 +433,98 @@ async fn live_tail_emits_a_record_only_after_its_durable_commit() {
     drop(events);
     broker.shutdown().await.unwrap();
 }
+
+#[tokio::test]
+async fn dashboard_reports_committed_storage_without_serving_files_or_payloads() {
+    let dir = TempDir::new().unwrap();
+    let config = test_config(dir.path(), 2);
+    let (broker, app) = test_app(&config);
+    for (suffix, content) in [
+        ("", "text/html"),
+        ("/", "text/html"),
+        ("/style.css", "text/css"),
+        ("/app.js", "text/javascript"),
+        ("/mark.svg", "image/svg+xml"),
+        ("/replay.json", "application/json"),
+    ] {
+        let path = format!("/dashboard{suffix}");
+        let reply = send(&app, request(Method::GET, &path, Body::empty())).await;
+        assert_eq!(reply.status(), StatusCode::OK);
+        assert!(
+            reply.headers()[header::CONTENT_TYPE]
+                .to_str()
+                .unwrap()
+                .starts_with(content)
+        );
+        assert!(
+            reply.headers()[header::CONTENT_SECURITY_POLICY]
+                .to_str()
+                .unwrap()
+                .contains("script-src 'self'")
+        );
+        assert!(!response_text(reply).await.is_empty());
+    }
+    let posts = (0..6).map(|i|json!({"labels":{"service":"hidden-name"},"line":format!("{i}{}","X".repeat(30000))})).collect::<Vec<_>>();
+    let ack = send(
+        &app,
+        json_request(Method::POST, "/v1/records", &json!({"records":posts})),
+    )
+    .await;
+    assert_eq!(ack.status(), StatusCode::CREATED);
+    let reply = send(&app, request(Method::GET, "/dashboard/data", Body::empty())).await;
+    assert_eq!(reply.status(), StatusCode::OK);
+    assert_eq!(reply.headers()[header::CACHE_CONTROL], "no-store");
+    let raw = response_text(reply).await;
+    assert!(!raw.contains("hidden-name") && !raw.contains("partition-000"));
+    let data: Value = serde_json::from_str(&raw).unwrap();
+    assert!(data["cluster"].is_null());
+    let parts = data["partitions"].as_array().unwrap();
+    assert_eq!(parts.len(), 2);
+    let occupied = parts.iter().find(|p| p["offset"] == 6).unwrap();
+    assert_eq!(occupied["segments"], 3);
+    let total: u64 = occupied["recent_bytes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_u64().unwrap())
+        .sum();
+    assert_eq!(occupied["bytes"], total);
+    assert!(total > 180_000);
+    let forbidden = send(
+        &app,
+        request(Method::POST, "/dashboard/data", Body::empty()),
+    )
+    .await;
+    assert_eq!(forbidden.status(), StatusCode::METHOD_NOT_ALLOWED);
+    broker.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn shutdown_ends_idle_tails_before_http_drain() {
+    let data = TempDir::new().unwrap();
+    let config = test_config(data.path(), 1);
+    let broker = Broker::open(&config).unwrap();
+    let state = AppState::new(broker.clone(), &config);
+    let app = router(state.clone());
+    let tail = || send(&app, request(Method::GET, "/v1/tail", Body::empty()));
+    let mut stream = tail().await.into_body().into_data_stream();
+    let task = tokio::spawn(async move { stream.next().await });
+    tokio::task::yield_now().await;
+    state.stop_streams();
+    assert!(
+        tokio::time::timeout(Duration::from_secs(1), task)
+            .await
+            .unwrap()
+            .unwrap()
+            .is_none()
+    );
+    // Requests accepted just before shutdown may only start streaming after the signal.
+    let mut late = tail().await.into_body().into_data_stream();
+    assert!(
+        tokio::time::timeout(Duration::from_secs(1), late.next())
+            .await
+            .unwrap()
+            .is_none()
+    );
+    broker.shutdown().await.unwrap();
+}
