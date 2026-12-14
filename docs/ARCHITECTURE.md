@@ -113,13 +113,21 @@ The [index](../src/wal/index.rs) divides each segment into blocks of up to 128 f
 
 One index page covers up to 64 blocks. A hash of each label name and value maps to a 64-bit mask of the blocks that contain it. For `{service="api",zone="west"}` the scanner intersects the two masks. Both labels must appear in a candidate block, but they might belong to different records. Hash collisions can also add candidates. The scanner checks every decoded record against the original query, including line filters.
 
-When a page exceeds 128 distinct label hashes, the writer drops that page's postings. Every block on that page stays eligible for label matching. Time bounds still apply. This caps overhead per page even with unique request IDs. Total index memory grows with retained history. Large timestamp overlaps and substring-only searches can still require scanning every frame.
+A page retains exact candidate masks for up to 128 label pairs across 32 field names. When a new pair exceeds the term budget, the field with the most pairs moves into a shared 8 KiB Bloom filter allocated on demand. All its old masks move with it. That field stays in the filter for the lifetime of the page. Additional names beyond the field budget go directly into the filter. This keeps frequently repeated labels useful even alongside a unique request ID.
+
+The filter transposes 64 block filters into 1,024 words of 64 bits. Insertion ORs a block mask into three words chosen by the pair hash. Lookup intersects those three words. Saturation can increase false positives. Every match still requires a decoded record. Total memory grows with retained history and an active page copy can include its filter. See the [high-cardinality measurements](benchmarks/replay.md).
+
+### Pagination and replay
+
+[Native pagination](REPLAY.md) carries the last complete ordering key and each partition’s exclusive offset boundary. The scanner excludes positions outside those boundaries before heap admission. It keeps equal timestamps eligible until it checks the full key. One extra match determines whether to return another cursor. Pages can revisit overlapping blocks, especially with many ties.
+
+Offset replay binary-searches the sealed segment table and seeks directly to the containing indexed block. It decodes at most 127 preceding frames, then checks each partition and offset through the requested end. The replay and search paths share the read concurrency limit, committed view and CRC checks.
 
 ### Snapshot publication
 
 After sync, the writer publishes two shared references per partition. One holds the sealed segments and the other holds the current segment. A reader can retain both while ingestion continues. The first append after publication copies the active metadata, the list of page references and at most one page. The sealed table changes only on rotation. The standalone Rust `WalWriter::snapshot()` method still materializes an owned segment list.
 
-Queries validate the frames they read. Corruption in a skipped block may go unnoticed until another query reads it or recovery validates the WAL. The HTTP interface and on-disk format are unchanged. Rust callers should obtain `SegmentMeta` from a writer snapshot because its index is private.
+Queries validate the frames they read. Corruption in a skipped block may go unnoticed until another query reads it or recovery validates the WAL. The WAL format is unchanged. Ordinary unpaginated searches retain their original response shape. Rust callers should obtain `SegmentMeta` from a writer snapshot because its index is private.
 
 ## Operational endpoints
 

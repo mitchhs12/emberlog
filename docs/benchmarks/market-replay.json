@@ -1,0 +1,59 @@
+{
+  "events": 2048,
+  "instruments": 8,
+  "cancellations": 88,
+  "leader_before": 1,
+  "leader_after": 3,
+  "minority_replay_http": 503,
+  "checkpoint_offsets": [
+    73,
+    0,
+    0,
+    0
+  ],
+  "receipt_offsets": [
+    320,
+    320,
+    319,
+    320
+  ],
+  "final_offsets": [
+    512,
+    512,
+    512,
+    512
+  ],
+  "frozen_cursor_rows": 1279,
+  "receipt_cut": {
+    "count": 1279,
+    "sha256": "c5c356f1f5664440bc8133b1e7ba8a7e3e98da82ff50d27ad33202d1b1104204",
+    "receive_ns": 1700000000039100000
+  },
+  "exchange_cut": {
+    "count": 1280,
+    "sha256": "722a1aace09f70c1e4a749e0137934edc0bdfa68bd4123063300493bde94091a",
+    "exchange_ns": 1700000000039000000
+  },
+  "delayed": {
+    "symbol": "SIM0",
+    "seq": 160,
+    "side": "ask",
+    "ticks": 10005,
+    "lots": 4,
+    "exchange_ns": 1700000000039000000,
+    "receive_ns": 1700000000041060500
+  },
+  "book_sha256": "13cbeccf0ed1d3cc52b8496ac74fc4ffc481b7458e3e83d67c3f019505bcdb70",
+  "cold_book_sha256": "13cbeccf0ed1d3cc52b8496ac74fc4ffc481b7458e3e83d67c3f019505bcdb70",
+  "partition_chains": [
+    "1a4376e0a4e9cf27c7e3c9e47bf9cb61e0c1c76a5952ed164e3468168db56e5f",
+    "885e6da3dd540eeb7de706a1ef9a33aee89e288e16900d18d5def1f286232f63",
+    "b75b0989a8f50bbe3ff0dc2c3f0aa2907bffd94b0908cf0cb40bc4a976920fa5",
+    "5be7c84966841433af0c0a199377e8ef7ec5b25c0b04ceed5f3cc894922b3073"
+  ],
+  "rejected_sequences": [
+    "gap",
+    "duplicate",
+    "out-of-order"
+  ]
+}

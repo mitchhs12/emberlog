@@ -1,11 +1,14 @@
 # EmberLog
 
-**A Rust log broker with indexed queries and two testable durability contracts.** By default, `serve` acknowledges writes after local sync. An experimental `cluster` command replicates each batch through Raft. Both modes have executable failure demonstrations.
+**A Rust log broker for durable capture, indexed search and reproducible replay.** By default, `serve` acknowledges writes after local sync. An experimental `cluster` command replicates each batch through Raft. Both modes have executable failure demonstrations.
 
 A writer can finish a disk sync just before the process dies. If the reply never reaches the client, the record can still be there. EmberLog deliberately allows this outcome. The [crash demo](#crash-recovery-demonstration) checks exactly what the client observed, and the [acknowledgement decision](docs/adr/0002-durable-ack.md) explains why retries can create duplicates.
 
 | Evidence | Result |
 | --- | --- |
+| [Order book replay](docs/REPLAY.md) | Rebuilt **2,048 synthetic updates across eight instruments** from a checkpoint after leader loss. All 3 voters restarted and a full replay produced the same SHA-256. |
+| [Concurrent histories](docs/REPLAY.md#concurrent-history-checker) | An offline checker matched **145 acknowledged batches** to recovered positions across three local runs. Three writes with uncertain outcomes also committed. |
+| [Unique request IDs](docs/benchmarks/replay.md) | On the same 100,000-record WAL, a missing service went from 100,000 decoded frames to **zero**. Mixed append p99 increased from 31.14 to 37.20 ms. |
 | [Snapshot recovery](docs/benchmarks/replication-lifecycle.json) | **336 records verified** across a 3 → 5 → 3 voter change. A replica at index 7 installed snapshot 13 after the leader purged through index 11. |
 | [Replicated failover](docs/CLUSTER.md) | **96 of 96** acknowledged records survived leader loss and full restart in each of the three- and five-voter demos. A minority declined both writes and data reads. |
 | [Forced restart](scripts/crash-demo.sh) | Recovered **40 of 40 acknowledged records** across four partitions in a local run, including rotated segments. |
@@ -13,6 +16,19 @@ A writer can finish a disk sync just before the process dies. If the reply never
 | [Latest ten from one service](docs/benchmarks/indexed-queries.md) | At **10 million records**, the indexed scanner decoded **196 frames** versus 7,216,624 with segment pruning alone. Both builds returned identical records on the same time-ordered WAL. |
 | [Recovery evidence](docs/recovery-evidence.md) | **2,577 WAL file states** tested, including every byte boundary of a final frame and every payload bit in two committed frames. |
 | [Network partition](src/cluster/partition_test.rs) | Two voters made progress while the original leader was isolated. After healing, the old leader discarded its conflicting suffix and all three agreed on the committed records. |
+
+## Replay a delayed market update
+
+```bash
+cargo build --release --locked --features cluster
+python3 -B scripts/market_replay.py --html target/replay.html
+```
+
+Open `target/replay.html`. At 39 ms the feed shows 22 lots at the 10,005-tick ask. A later reconstruction shows four. Switch the wait from **0.1 ms** to **2.1 ms** to include the delayed update. The demo uses synthetic data, forces a leader change between pages, and compares the recovered book with an independent calculation.
+
+![Recorded order book with the delayed ask highlighted](docs/market-replay.png)
+
+[Replay API and recovery experiment](docs/REPLAY.md) · [Index measurements and JetStream client comparison](docs/benchmarks/replay.md)
 
 ## Watch a live cluster
 

@@ -107,7 +107,8 @@ Back up stopped nodes consistently before upgrading. Keep each journal and its s
 | Interface | Behavior |
 | --- | --- |
 | `POST /v1/records` | Native JSON validation and positions. An ambiguous retry can duplicate an entry. |
-| `GET /v1/records` | Leader read barrier, then native matching and ordering. |
+| `GET /v1/records` | Leader read barrier, then native matching and ordering. Search cursors can resume on a new leader. |
+| `GET /v1/replay` | Leader read barrier, then [committed partition replay](REPLAY.md) by offset. |
 | `GET /v1/tail` | Committed server-sent events. Leadership changes, stale quorum contact and shutdown close the stream. |
 | `GET /cluster/status` | Local Raft role, voting configuration, peer progress, journal boundaries and partition offsets. |
 | `GET /dashboard` | [Read-only console](DASHBOARD.md). Use the leader to see log content and remote progress. |

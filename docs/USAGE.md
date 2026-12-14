@@ -107,6 +107,8 @@ Selectors support equality matchers such as `{service="checkout"}`. Regular expr
 
 Optional `start` and `end` parameters are Unix timestamps in nanoseconds. Results are ordered by `(timestamp_ns, partition, offset)` and capped at 500 records. Individual log lines are capped at 64 KiB, keeping the query working set bounded independently of the partition count.
 
+For complete results across timestamp ties, add `paginate=true` and repeat the filters with each `cursor`. For append order, resume each partition at its next offset using `GET /v1/replay`. The [replay guide](REPLAY.md) covers boundaries, restarts and late writes.
+
 ### Loki JSON ingestion and range query
 
 EmberLog accepts Loki's JSON push shape. Protobuf and Snappy payloads are not supported.
@@ -147,7 +149,7 @@ curl --no-buffer --get http://127.0.0.1:3100/v1/tail \
   --data-urlencode 'selector={service="checkout"}'
 ```
 
-The tail buffer is bounded. A client that falls behind can miss live events and should use a range query to catch up.
+The tail buffer is bounded. A client that falls behind can miss live events and can recover from a saved offset using partition replay.
 
 ## CLI
 
@@ -172,7 +174,8 @@ Run `emberlog <command> --help` for the complete argument reference.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `POST` | `/v1/records` | Native batch ingestion with durable positions |
-| `GET` | `/v1/records` | Equality-selector and time-range query |
+| `GET` | `/v1/records` | Equality-selector and time-range query with optional cursor |
+| `GET` | `/v1/replay` | Contiguous partition offsets up to an exclusive end |
 | `POST` | `/loki/api/v1/push` | Loki-compatible JSON stream ingestion |
 | `GET` | `/loki/api/v1/query_range` | Loki-shaped range-query response |
 | `GET` | `/v1/tail` | Server-sent events for newly committed records |
@@ -205,7 +208,7 @@ Do not change `EMBERLOG_PARTITIONS` for an existing data directory. EmberLog wil
 The isolated Prometheus registry exports the following `emberlog_`-prefixed series.
 
 - ingest and query requests by outcome
-- frames decoded by successful queries (`query_frames_scanned_total`), including records that fail the filters
+- frames decoded by successful searches and replay requests (`query_frames_scanned_total`), including filtered records and the leading partial block on an offset seek
 - segments opened or ruled out by time and label indexes (`query_segments_scanned_total` and `query_segments_skipped_total`)
 - records durably committed and WAL bytes written
 - `fsync` duration histogram

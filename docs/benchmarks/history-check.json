@@ -1,0 +1,32 @@
+{
+  "runs": [
+    {
+      "seed": 731,
+      "acknowledged_batches": 50,
+      "successful_reads": 18,
+      "uncertain_writes": 25,
+      "uncertain_committed": 2,
+      "recovered_records": 208,
+      "operations": 100
+    },
+    {
+      "seed": 732,
+      "acknowledged_batches": 46,
+      "successful_reads": 26,
+      "uncertain_writes": 23,
+      "uncertain_committed": 0,
+      "recovered_records": 184,
+      "operations": 100
+    },
+    {
+      "seed": 733,
+      "acknowledged_batches": 49,
+      "successful_reads": 22,
+      "uncertain_writes": 20,
+      "uncertain_committed": 1,
+      "recovered_records": 200,
+      "operations": 100
+    }
+  ],
+  "negative_controls_per_run": 4
+}
