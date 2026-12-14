@@ -95,3 +95,7 @@ jobs:
         run: |
           python3 scripts/cluster_demo.py
           python3 scripts/cluster_demo.py --voters 5
+      - name: Transfer a compacted snapshot and change membership over mutual TLS
+        run: python3 -B scripts/replication_demo.py
+      - name: Verify live tail, dashboard counters and graceful shutdown
+        run: python3 -B scripts/dashboard_smoke.py
