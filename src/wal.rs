@@ -4,12 +4,13 @@ use std::{
     cmp::Reverse,
     collections::BinaryHeap,
     fs::{self, File, OpenOptions},
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{self, BufReader, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::Arc,
 };
 
 use crc32fast::Hasher;
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::{
@@ -53,6 +54,7 @@ pub struct SegmentMeta {
     pub min_timestamp_ns: Option<i64>,
     pub max_timestamp_ns: Option<i64>,
     index: index::Index,
+    origin: Option<[u8; 32]>,
 }
 
 impl SegmentMeta {
@@ -65,10 +67,17 @@ impl SegmentMeta {
             min_timestamp_ns: None,
             max_timestamp_ns: None,
             index: index::Index::default(),
+            origin: None,
         }
     }
 
     fn observe(&mut self, record: &StoredRecord, frame_len: usize) {
+        if record.offset == 0 {
+            // Includes the stored ingest time. Replicas and reopened WALs agree.
+            self.origin = Some(
+                Sha256::digest(serde_json::to_vec(record).expect("serializable frame")).into(),
+            );
+        }
         self.last_offset = Some(record.offset);
         let start = self.committed_len;
         self.committed_len += u64::try_from(frame_len).unwrap_or(u64::MAX);
@@ -132,12 +141,82 @@ impl PublishedWal {
             .chain(std::iter::once(self.active.as_ref()))
     }
 
+    pub fn origin(&self) -> Option<[u8; 32]> {
+        self.sealed.first().unwrap_or(&self.active).origin
+    }
+
+    // Seek within the immutable view. Only the first block can contain a
+    // prefix to discard, regardless of the number of earlier segments.
+    pub fn replay(
+        &self,
+        offset: u64,
+        until: u64,
+        stats: &mut ScanStats,
+    ) -> Result<Vec<StoredRecord>, WalError> {
+        if offset > until || until > self.next_offset {
+            return Err(WalError::Invariant("invalid replay bounds"));
+        }
+        let mut rows = Vec::new();
+        let mut next = offset;
+        let skip = self
+            .sealed
+            .partition_point(|s| s.last_offset.is_some_and(|end| end < next));
+        stats.segments_skipped += skip as u64;
+        for segment in self.sealed[skip..]
+            .iter()
+            .chain(std::iter::once(self.active.as_ref()))
+        {
+            if next == until {
+                break;
+            }
+            let relative = next
+                .checked_sub(segment.base_offset)
+                .ok_or(WalError::Invariant("missing replay segment"))?;
+            let (block_offset, mut pos) = segment
+                .index
+                .seek(relative)
+                .ok_or(WalError::Invariant("missing replay block"))?;
+            let mut expected = segment.base_offset + block_offset;
+            let mut file = File::open(&segment.path)?;
+            file.seek(SeekFrom::Start(pos))?;
+            let mut reader = BufReader::new(
+                file.take(
+                    segment
+                        .committed_len
+                        .checked_sub(pos)
+                        .ok_or(WalError::Invariant("index extends beyond committed WAL"))?,
+                ),
+            );
+            stats.segments_scanned += 1;
+            while pos < segment.committed_len && next < until {
+                let (row, bytes) =
+                    read_frame(&mut reader, segment.committed_len - pos, &segment.path, pos)?
+                        .ok_or(WalError::Invariant("incomplete replay frame"))?;
+                if row.partition != self.partition || row.offset != expected {
+                    return Err(corruption(&segment.path, pos, "unexpected replay position"));
+                }
+                stats.frames += 1;
+                if row.offset == next {
+                    rows.push(row);
+                    next += 1;
+                }
+                pos += bytes;
+                expected += 1;
+            }
+        }
+        if next != until {
+            return Err(WalError::Invariant("incomplete replay range"));
+        }
+        Ok(rows)
+    }
+
     pub fn scan(
         &self,
         spec: &QuerySpec,
+        window: Window,
         stats: &mut ScanStats,
     ) -> Result<Vec<StoredRecord>, WalError> {
-        scan::<true>(self.segments(), spec, stats)
+        scan::<true>(self.segments(), spec, window, stats)
     }
 }
 
@@ -294,7 +373,7 @@ pub(crate) fn scan_partition_with_stats(
     spec: &QuerySpec,
     stats: &mut ScanStats,
 ) -> Result<Vec<StoredRecord>, WalError> {
-    scan::<true>(snapshot.segments.iter(), spec, stats)
+    scan::<true>(snapshot.segments.iter(), spec, Window::default(), stats)
 }
 
 fn ordered<T>(
@@ -310,19 +389,39 @@ fn ordered<T>(
     })
 }
 
+pub(crate) type OrderKey = (i64, u16, u64);
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Window {
+    pub after: Option<OrderKey>,
+    pub until: Option<u64>,
+}
+
+impl Window {
+    fn includes(self, record: &StoredRecord, forward: bool) -> bool {
+        self.until.is_none_or(|end| record.offset < end)
+            && self.after.is_none_or(|last| {
+                let key = (record.timestamp_ns, record.partition, record.offset);
+                if forward { key > last } else { key < last }
+            })
+    }
+}
+
 // Tests also instantiate the original fixed-range, append-order scan.
 fn scan<'a, const PRUNE: bool>(
     segments: impl DoubleEndedIterator<Item = &'a SegmentMeta>,
     spec: &QuerySpec,
+    window: Window,
     stats: &mut ScanStats,
 ) -> Result<Vec<StoredRecord>, WalError> {
-    let mut best = TopK::new(spec);
+    let mut best = TopK::new(spec, window);
     let terms = index::terms(&spec.selector);
     let reverse = PRUNE && !spec.direction.is_forward();
     for segment in ordered(segments, reverse) {
         let mut file = None;
         let (start, end) = best.bounds::<PRUNE>();
-        if segment.overlaps(start, end) {
+        if window.until.is_none_or(|end| segment.base_offset < end) && segment.overlaps(start, end)
+        {
             // Missing metadata cannot prove that a region is safe to skip.
             if !PRUNE || segment.min_timestamp_ns.is_none() || segment.max_timestamp_ns.is_none() {
                 best.read_span(segment, &mut file, 0, segment.committed_len, stats)?;
@@ -345,14 +444,16 @@ fn scan<'a, const PRUNE: bool>(
 }
 
 struct TopK<'a> {
+    window: Window,
     spec: &'a QuerySpec,
     earliest: BinaryHeap<RankedRecord>,
     latest: BinaryHeap<Reverse<RankedRecord>>,
 }
 
 impl<'a> TopK<'a> {
-    fn new(spec: &'a QuerySpec) -> Self {
+    fn new(spec: &'a QuerySpec, window: Window) -> Self {
         Self {
+            window,
             spec,
             earliest: BinaryHeap::new(),
             latest: BinaryHeap::new(),
@@ -362,6 +463,13 @@ impl<'a> TopK<'a> {
     fn bounds<const PRUNE: bool>(&self) -> (i64, i64) {
         let mut start = self.spec.start_ns;
         let mut end = self.spec.end_ns;
+        if let Some((time, _, _)) = self.window.after {
+            if self.spec.direction.is_forward() {
+                start = start.max(time);
+            } else {
+                end = end.min(time);
+            }
+        }
         // Only a full heap of matches establishes a cutoff. Equal timestamps
         // remain eligible because partition and offset break ties.
         if PRUNE && self.spec.limit > 0 {
@@ -391,16 +499,24 @@ impl<'a> TopK<'a> {
             None => file.insert(File::open(&segment.path)?),
         };
         file.seek(SeekFrom::Start(position))?;
+        // Buffer contiguous decodes without prefetching a skipped block.
+        let mut span = BufReader::new(file.take(end - position));
         while position < end {
-            let (record, frame_len) = read_frame(file, end - position, &segment.path, position)?
-                .ok_or_else(|| WalError::Corruption {
-                    path: segment.path.clone(),
-                    position,
-                    reason: "unexpected end before the committed boundary".to_owned(),
-                })?;
+            let (record, frame_len) =
+                read_frame(&mut span, end - position, &segment.path, position)?.ok_or_else(
+                    || WalError::Corruption {
+                        path: segment.path.clone(),
+                        position,
+                        reason: "unexpected end before the committed boundary".to_owned(),
+                    },
+                )?;
             position += frame_len;
             stats.frames += 1;
-            if self.spec.matches(&record) {
+            if self
+                .window
+                .includes(&record, self.spec.direction.is_forward())
+                && self.spec.matches(&record)
+            {
                 if self.spec.direction.is_forward() {
                     self.earliest.push(RankedRecord(record));
                     if self.earliest.len() > self.spec.limit {
@@ -896,9 +1012,13 @@ mod tests {
                 )
                 .with_time_range(start, end);
                 let mut stats = ScanStats::default();
-                let expected =
-                    scan::<false>(snapshot.segments.iter(), &spec, &mut ScanStats::default())
-                        .unwrap();
+                let expected = scan::<false>(
+                    snapshot.segments.iter(),
+                    &spec,
+                    Window::default(),
+                    &mut ScanStats::default(),
+                )
+                .unwrap();
                 let actual = scan_partition_with_stats(&snapshot, &spec, &mut stats).unwrap();
                 assert_eq!(actual, expected, "{spec:?}");
                 assert_eq!(stats.segments_scanned + stats.segments_skipped, 9);
@@ -933,12 +1053,14 @@ mod tests {
             1,
         );
         assert!(
-            old.scan(&query, &mut ScanStats::default())
+            old.scan(&query, Window::default(), &mut ScanStats::default())
                 .unwrap()
                 .is_empty()
         );
         assert_eq!(
-            new.scan(&query, &mut ScanStats::default()).unwrap()[0].offset,
+            new.scan(&query, Window::default(), &mut ScanStats::default())
+                .unwrap()[0]
+                .offset,
             512
         );
     }
@@ -955,8 +1077,13 @@ mod tests {
         for direction in [Direction::Forward, Direction::Backward] {
             let spec = QuerySpec::new(BTreeMap::new(), None, direction, 1);
             let mut stats = ScanStats::default();
-            let expected =
-                scan::<false>(snapshot.segments.iter(), &spec, &mut ScanStats::default()).unwrap();
+            let expected = scan::<false>(
+                snapshot.segments.iter(),
+                &spec,
+                Window::default(),
+                &mut ScanStats::default(),
+            )
+            .unwrap();
             let actual = scan_partition_with_stats(&snapshot, &spec, &mut stats).unwrap();
             assert_eq!(actual, expected);
             assert_eq!(stats.frames, 1);
@@ -970,6 +1097,34 @@ mod tests {
         let mut stats = ScanStats::default();
         scan_partition_with_stats(&snapshot, &spec, &mut stats).unwrap();
         assert_eq!(stats.frames, 2);
+    }
+
+    #[test]
+    fn replay_seeks_into_a_late_page_and_validates_the_frames_it_reads() {
+        let dir = tempdir().unwrap();
+        let (mut writer, _) = WalWriter::open(dir.path(), 0, 16 << 20).unwrap();
+        for i in 0..8600 {
+            writer.append(pending("tick", -i)).unwrap();
+        }
+        writer.sync().unwrap();
+        let snapshot = writer.published_snapshot();
+        let mut stats = ScanStats::default();
+        let rows = snapshot.replay(8319, 8322, &mut stats).unwrap();
+        assert_eq!(
+            rows.iter().map(|r| r.offset).collect::<Vec<_>>(),
+            [8319, 8320, 8321]
+        );
+        assert_eq!(stats.frames, 127 + 3);
+        let segment = &snapshot.active;
+        let mut file = OpenOptions::new().write(true).open(&segment.path).unwrap();
+        let position = segment.index.seek(8320).unwrap().1;
+        file.seek(SeekFrom::Start(position + FRAME_HEADER_LEN as u64))
+            .unwrap();
+        file.write_all(b"!").unwrap();
+        assert!(matches!(
+            snapshot.replay(8320, 8321, &mut stats),
+            Err(WalError::Corruption { .. })
+        ));
     }
 
     #[test]

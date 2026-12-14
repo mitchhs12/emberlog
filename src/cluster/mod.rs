@@ -35,9 +35,10 @@ use serde_json::json;
 use tokio::{sync::Semaphore, time::timeout};
 
 use crate::{
-    api::{NativeQueryParams, validate_native_records},
+    api::{ApiError, NativeQueryParams, ReplayParams, validate_native_records},
+    broker::BrokerError,
     config::DEFAULT_MAX_BODY_BYTES,
-    model::{AppendRequest, AppendResponse, PendingRecord, QueryResponse, RecordPosition, now_ns},
+    model::{AppendRequest, AppendResponse, PendingRecord, RecordPosition, now_ns},
 };
 
 const PARTITIONS: usize = 4;
@@ -303,7 +304,15 @@ async fn tail(
 }
 
 async fn query(State(node): State<Arc<Node>>, Query(params): Query<NativeQueryParams>) -> Response {
-    let spec = match params.into_spec() {
+    read(node, params.into_read()).await
+}
+
+async fn replay(State(node): State<Arc<Node>>, Query(params): Query<ReplayParams>) -> Response {
+    read(node, params.into_read()).await
+}
+
+async fn read(node: Arc<Node>, request: Result<crate::read::Read, ApiError>) -> Response {
+    let request = match request {
         Ok(spec) => spec,
         Err(error) => return error.into_response(),
     };
@@ -321,15 +330,17 @@ async fn query(State(node): State<Arc<Node>>, Query(params): Query<NativeQueryPa
     };
     let result = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        view.query(&spec)
+        // Keep the entire generation pinned through the last file read.
+        let page = request.execute(&view.partitions);
+        drop(view);
+        page
     })
     .await;
     match result {
-        Ok(Ok((records, _))) => Json(QueryResponse {
-            count: records.len(),
-            records,
-        })
-        .into_response(),
+        Ok(Ok((page, _))) => Json(page).into_response(),
+        Ok(Err(error @ BrokerError::InvalidRead(_))) => {
+            ApiError::from_broker(error).into_response()
+        }
         _ => node.unavailable(),
     }
 }
@@ -337,6 +348,7 @@ async fn query(State(node): State<Arc<Node>>, Query(params): Query<NativeQueryPa
 fn routers(node: &Arc<Node>) -> (Router, Router) {
     let mut public = Router::new()
         .route("/v1/records", post(append).get(query))
+        .route("/v1/replay", get(replay))
         .route("/v1/tail", get(tail))
         .route("/cluster/status", get(status))
         .route("/dashboard/data", get(dashboard_data))

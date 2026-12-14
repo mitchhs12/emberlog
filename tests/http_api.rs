@@ -528,3 +528,176 @@ async fn shutdown_ends_idle_tails_before_http_drain() {
     );
     broker.shutdown().await.unwrap();
 }
+
+async fn fetch(app: &Router, uri: &str) -> Value {
+    let response = send(app, request(Method::GET, uri, Body::empty())).await;
+    assert_eq!(response.status(), StatusCode::OK, "{uri}");
+    response_json(response).await
+}
+
+async fn write_rows(app: &Router, rows: &[Value]) -> Vec<Value> {
+    let response = send(
+        app,
+        json_request(Method::POST, "/v1/records", &json!({"records": rows})),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    response_json(response).await["positions"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+#[tokio::test]
+async fn cursor_crosses_ties_and_restarts_without_admitting_late_writes() {
+    let data = TempDir::new().unwrap();
+    let config = test_config(data.path(), 4);
+    let (broker, app) = test_app(&config);
+    let rows: Vec<_> = (0..1101)
+        .map(|i| {
+            json!({
+                "labels": {"request": i.to_string(), "source": "book"},
+                "line": format!("row-{i}"),
+                "timestamp_ns": if i < 1001 { 17 } else { i % 31 }
+            })
+        })
+        .collect();
+    let mut expected = Vec::new();
+    for batch in rows.chunks(500) {
+        for (pos, row) in write_rows(&app, batch).await.iter().zip(batch) {
+            expected.push((
+                row["timestamp_ns"].as_i64().unwrap(),
+                pos["partition"].as_u64().unwrap(),
+                pos["offset"].as_u64().unwrap(),
+                row["line"].clone(),
+            ));
+        }
+    }
+    expected.sort_by_key(|r| (r.0, r.1, r.2));
+    let query = "/v1/records?contains=row-&start=0&end=30";
+    let mut searches = Vec::new();
+    for direction in ["forward", "backward"] {
+        let url = format!("{query}&direction={direction}");
+        let first = fetch(&app, &format!("{url}&paginate=true&limit=500")).await;
+        assert_eq!(first["count"], 500);
+        searches.push((url, first));
+    }
+    write_rows(&app, &rows[..25]).await;
+    broker.shutdown().await.unwrap();
+    drop(app);
+    let (broker, app) = test_app(&config);
+    for (url, mut page) in searches {
+        let ends = page["high_watermarks"].clone();
+        let mut seen = Vec::new();
+        loop {
+            assert_eq!(page["high_watermarks"], ends);
+            for row in page["records"].as_array().unwrap() {
+                seen.push((
+                    row["timestamp_ns"].as_i64().unwrap(),
+                    row["partition"].as_u64().unwrap(),
+                    row["offset"].as_u64().unwrap(),
+                    row["line"].clone(),
+                ));
+            }
+            let Some(token) = page["next_cursor"].as_str() else {
+                break;
+            };
+            assert!(seen.len() < rows.len());
+            let uri = format!("{url}&limit=137&cursor={token}");
+            page = fetch(&app, &uri).await;
+            assert_eq!(page, fetch(&app, &uri).await);
+        }
+        assert_eq!(seen, expected);
+        expected.reverse();
+    }
+    broker.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn offset_replay_is_contiguous_across_blocks_and_rotations() {
+    let data = TempDir::new().unwrap();
+    let (broker, app) = test_app(&test_config(data.path(), 1));
+    let rows: Vec<_> = (0..900)
+        .map(|i| {
+            json!({
+                "labels": {"source":"one"},
+                "line":format!("row-{i}"),
+                "timestamp_ns": 50 - (i % 91)
+            })
+        })
+        .collect();
+    write_rows(&app, &rows).await;
+    let path = "/v1/replay?partition=0";
+    let page = fetch(&app, &format!("{path}&offset=127&limit=500")).await;
+    assert_eq!(page["until"], 900);
+    assert_eq!(page["next_offset"], 627);
+    write_rows(&app, &rows[..5]).await;
+    let tail = fetch(&app, &format!("{path}&offset=627&limit=500&until=900")).await;
+    assert_eq!(tail["next_offset"], 900);
+    assert_eq!(tail["count"], 273);
+    for (offset, row) in (127..900).zip(
+        page["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(tail["records"].as_array().unwrap()),
+    ) {
+        assert_eq!(row["offset"], offset);
+        assert_eq!(row["line"], rows[offset]["line"]);
+    }
+    assert_eq!(
+        fetch(&app, &format!("{path}&offset=900&until=900")).await["count"],
+        0
+    );
+    assert_eq!(fetch(&app, &format!("{path}&offset=900")).await["count"], 5);
+    broker.shutdown().await.unwrap();
+}
+
+#[tokio::test]
+async fn cursor_and_replay_reject_wrong_history_filters_and_invalid_bounds() {
+    let data = TempDir::new().unwrap();
+    let other = TempDir::new().unwrap();
+    let (broker, app) = test_app(&test_config(data.path(), 1));
+    let (second, foreign) = test_app(&test_config(other.path(), 1));
+    let row = json!({"labels":{"feed":"A"}, "timestamp_ns":1, "line":"one"});
+    write_rows(&app, &[row.clone(), row]).await;
+    let row = json!({"labels":{"feed":"B"}, "timestamp_ns":1, "line":"two"});
+    write_rows(&foreign, &[row.clone(), row]).await;
+    let once = fetch(&app, "/v1/records?limit=1").await;
+    assert_eq!(once.as_object().unwrap().len(), 2);
+    let full = fetch(&app, "/v1/records?limit=2&paginate=true").await;
+    assert!(full["next_cursor"].is_null());
+    let first = fetch(&app, "/v1/records?limit=1&paginate=true").await;
+    let token = first["next_cursor"].as_str().unwrap();
+    let path = format!("/v1/records?cursor={token}");
+    for (target, uri) in [
+        (&app, format!("{path}&direction=backward")),
+        (&app, format!("{path}&end=2")),
+        (&app, format!("{path}&contains=one")),
+        (&app, format!("{path}&selector=%7Bfeed%3D%22A%22%7D")),
+        (&app, format!("{path}X")),
+        (&foreign, path),
+    ] {
+        let response = send(target, request(Method::GET, &uri, Body::empty())).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+    for args in [
+        "partition=1",
+        "partition=0&offset=3",
+        "partition=0&offset=2&until=1",
+        "partition=0&until=3",
+        "partition=0&limit=0",
+        "partition=0&limit=501",
+        "partition=0&contains=one",
+        "offset=1",
+    ] {
+        let response = send(
+            &app,
+            request(Method::GET, &format!("/v1/replay?{args}"), Body::empty()),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{args}");
+    }
+    second.shutdown().await.unwrap();
+    broker.shutdown().await.unwrap();
+}

@@ -9,6 +9,7 @@ mod dashboard;
 pub mod metrics;
 pub mod model;
 pub mod query;
+mod read;
 pub mod wal;
 
 pub use api::{AppState, router};

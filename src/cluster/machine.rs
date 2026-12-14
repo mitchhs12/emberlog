@@ -39,13 +39,14 @@ pub(super) struct View {
     _directory: Arc<tempfile::TempDir>,
 }
 
+#[cfg(test)]
 impl View {
     pub fn query(
         &self,
         spec: &crate::query::QuerySpec,
     ) -> Result<(Vec<crate::model::StoredRecord>, crate::wal::ScanStats), crate::wal::WalError>
     {
-        crate::broker::scan_views(&self.partitions, spec)
+        crate::broker::scan_views(&self.partitions, spec, None, None)
     }
 }
 

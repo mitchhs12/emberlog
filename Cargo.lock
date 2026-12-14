@@ -496,6 +496,7 @@ dependencies = [
  "anyhow",
  "async-stream",
  "axum",
+ "base64",
  "clap",
  "crc32fast",
  "futures-util",

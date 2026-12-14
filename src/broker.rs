@@ -23,7 +23,8 @@ use crate::{
     metrics::Metrics,
     model::{IndexedPosition, PartitionStatus, PendingRecord, RecordPosition, StoredRecord},
     query::QuerySpec,
-    wal::{PublishedWal, ScanStats, WalError, WalWriter},
+    read::{Page, Paging, Read},
+    wal::{OrderKey, PublishedWal, ScanStats, WalError, WalWriter, Window},
 };
 
 const MANIFEST_VERSION: u16 = 1;
@@ -37,6 +38,8 @@ pub enum BrokerError {
     Unavailable(String),
     #[error("query task failed: {0}")]
     Query(String),
+    #[error("{0}")]
+    InvalidRead(&'static str),
     #[error(transparent)]
     Storage(#[from] WalError),
     #[error(transparent)]
@@ -286,6 +289,14 @@ impl Broker {
     /// Returns an error when the query executor stops or a committed WAL frame
     /// cannot be read and validated.
     pub async fn query(&self, spec: QuerySpec) -> Result<Vec<StoredRecord>, BrokerError> {
+        Ok(self
+            .read(Read::Search(spec, Paging::Once))
+            .await?
+            .data
+            .records)
+    }
+
+    pub(crate) async fn read(&self, request: Read) -> Result<Page, BrokerError> {
         let permit = Arc::clone(&self.inner.query_slots)
             .acquire_owned()
             .await
@@ -298,7 +309,7 @@ impl Broker {
             .collect::<Vec<_>>();
         let result = tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            scan_views(&snapshots, &spec)
+            request.execute(&snapshots)
         })
         .await
         .map_err(|error| BrokerError::Query(error.to_string()))?;
@@ -315,7 +326,7 @@ impl Broker {
             }
             Err(error) => {
                 self.inner.metrics.observe_query("error");
-                Err(BrokerError::Storage(error))
+                Err(error)
             }
         }
     }
@@ -438,13 +449,19 @@ impl Broker {
 pub(crate) fn scan_views(
     snapshots: &[PublishedWal],
     spec: &QuerySpec,
+    after: Option<OrderKey>,
+    until: Option<&[u64]>,
 ) -> Result<(Vec<StoredRecord>, ScanStats), WalError> {
     let direction = spec.direction;
     let limit = spec.limit;
     let mut records = Vec::with_capacity(limit.saturating_mul(2));
     let mut stats = ScanStats::default();
     for snapshot in snapshots {
-        records.extend(snapshot.scan(spec, &mut stats)?);
+        let window = Window {
+            after,
+            until: until.map(|ends| ends[usize::from(snapshot.partition)]),
+        };
+        records.extend(snapshot.scan(spec, window, &mut stats)?);
         records.sort_by_key(|record| (record.timestamp_ns, record.partition, record.offset));
         if !direction.is_forward() {
             records.reverse();

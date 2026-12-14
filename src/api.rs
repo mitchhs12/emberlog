@@ -25,9 +25,10 @@ use crate::{
     metrics::{CONTENT_TYPE, Metrics},
     model::{
         AppendRecord, AppendRequest, AppendResponse, HealthResponse, LokiPushRequest,
-        PartitionStatus, PendingRecord, QueryResponse,
+        PartitionStatus, PendingRecord,
     },
     query::{Direction, QuerySpec, parse_selector},
+    read::{Page, Paging, Read},
 };
 
 #[derive(Clone)]
@@ -61,6 +62,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::dashboard::routes())
         .route("/dashboard/data", get(dashboard_data))
         .route("/v1/records", post(append_records).get(query_records))
+        .route("/v1/replay", get(replay))
         .route("/v1/tail", get(tail_records))
         .route("/v1/partitions", get(partitions))
         .route("/loki/api/v1/push", post(loki_push))
@@ -86,7 +88,7 @@ async fn index() -> Json<Value> {
         "description": "A crash-safe, partitioned log broker with a Loki-compatible JSON API",
         "endpoints": {
             "ingest": ["POST /v1/records", "POST /loki/api/v1/push"],
-            "query": ["GET /v1/records", "GET /loki/api/v1/query_range"],
+            "query": ["GET /v1/records", "GET /v1/replay", "GET /loki/api/v1/query_range"],
             "tail": "GET /v1/tail",
             "dashboard": "/dashboard",
             "operations": ["GET /v1/partitions", "GET /healthz", "GET /readyz", "GET /metrics"]
@@ -155,33 +157,75 @@ pub(crate) struct NativeQueryParams {
     contains: Option<String>,
     #[serde(default)]
     direction: Direction,
+    #[serde(default)]
+    paginate: bool,
+    cursor: Option<String>,
 }
 
 impl NativeQueryParams {
-    pub(crate) fn into_spec(self) -> Result<QuerySpec, ApiError> {
-        query_spec(
+    pub(crate) fn into_read(self) -> Result<Read, ApiError> {
+        let paging = match self.cursor {
+            Some(token) => Paging::After(token),
+            None if self.paginate => Paging::First,
+            None => Paging::Once,
+        };
+        let spec = query_spec(
             &self.selector,
             self.start,
             self.end,
             self.limit,
             self.contains,
             self.direction,
-        )
+        )?;
+        Ok(Read::Search(spec, paging))
     }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ReplayParams {
+    partition: u16,
+    #[serde(default)]
+    offset: u64,
+    until: Option<u64>,
+    #[serde(default = "default_query_limit")]
+    limit: usize,
+}
+
+impl ReplayParams {
+    pub(crate) fn into_read(self) -> Result<Read, ApiError> {
+        validate_limit(self.limit)?;
+        Ok(Read::Replay {
+            partition: self.partition,
+            offset: self.offset,
+            until: self.until,
+            limit: self.limit,
+        })
+    }
+}
+
+async fn replay(
+    State(state): State<Arc<AppState>>,
+    Query(params): Query<ReplayParams>,
+) -> Result<Json<Page>, ApiError> {
+    state
+        .broker
+        .read(params.into_read()?)
+        .await
+        .map(Json)
+        .map_err(ApiError::from_broker)
 }
 
 async fn query_records(
     State(state): State<Arc<AppState>>,
     Query(params): Query<NativeQueryParams>,
-) -> Result<Json<QueryResponse>, ApiError> {
-    let spec = params.into_spec()?;
-    let records = state
+) -> Result<Json<Page>, ApiError> {
+    state
         .broker
-        .query(spec)
+        .read(params.into_read()?)
         .await
-        .map_err(ApiError::from_broker)?;
-    let count = records.len();
-    Ok(Json(QueryResponse { records, count }))
+        .map(Json)
+        .map_err(ApiError::from_broker)
 }
 
 #[derive(Debug, Deserialize)]
@@ -517,6 +561,16 @@ fn valid_label_name(name: &str) -> bool {
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
 }
 
+fn validate_limit(limit: usize) -> Result<(), ApiError> {
+    if limit == 0 || limit > DEFAULT_MAX_QUERY_LIMIT {
+        return Err(ApiError::invalid(
+            "invalid_limit",
+            format!("limit must be between 1 and {DEFAULT_MAX_QUERY_LIMIT}"),
+        ));
+    }
+    Ok(())
+}
+
 fn query_spec(
     selector: &str,
     start_ns: i64,
@@ -531,12 +585,7 @@ fn query_spec(
             "start must not be greater than end",
         ));
     }
-    if limit == 0 || limit > DEFAULT_MAX_QUERY_LIMIT {
-        return Err(ApiError::invalid(
-            "invalid_limit",
-            format!("limit must be between 1 and {DEFAULT_MAX_QUERY_LIMIT}"),
-        ));
-    }
+    validate_limit(limit)?;
     if contains.as_ref().is_some_and(|value| value.len() > 1_024) {
         return Err(ApiError::invalid(
             "contains_too_large",
@@ -676,8 +725,9 @@ impl ApiError {
         }
     }
 
-    fn from_broker(error: BrokerError) -> Self {
+    pub(crate) fn from_broker(error: BrokerError) -> Self {
         match error {
+            BrokerError::InvalidRead(reason) => Self::invalid("invalid_read", reason),
             BrokerError::Overloaded => Self {
                 status: StatusCode::TOO_MANY_REQUESTS,
                 code: "backpressure",

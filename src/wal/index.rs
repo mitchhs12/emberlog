@@ -11,6 +11,8 @@ use crate::{model::StoredRecord, query::LabelSelector};
 const FRAMES_PER_BLOCK: usize = 128;
 const BLOCKS_PER_PAGE: usize = u64::BITS as usize;
 const MAX_TERMS: usize = 128;
+const MAX_FIELDS: usize = 32;
+const FILTER_WORDS: usize = 1024;
 
 #[derive(Debug, Clone)]
 pub(super) struct Block {
@@ -23,28 +25,123 @@ pub(super) struct Block {
 #[derive(Debug, Clone)]
 struct Page {
     blocks: Vec<Block>,
-    // Each bit represents one block. None means this page exceeded its term
-    // budget and all blocks must be checked for every selector.
-    postings: Option<HashMap<u64, u64>>,
+    labels: Postings,
     frames: usize,
 }
 
-fn term(key: &str, value: &str) -> u64 {
-    // Collisions union candidate blocks. QuerySpec::matches checks actual strings.
+#[derive(Clone, Copy)]
+pub(super) struct Term {
+    field: u64,
+    pair: u64,
+}
+
+fn digest(value: impl Hash) -> u64 {
     let mut hasher = DefaultHasher::new();
-    (key, value).hash(&mut hasher);
+    value.hash(&mut hasher);
     hasher.finish()
 }
 
-pub(super) fn terms(selector: &LabelSelector) -> Vec<u64> {
+fn term(key: &str, value: &str) -> Term {
+    Term {
+        field: digest(key),
+        pair: digest((key, value)),
+    }
+}
+
+pub(super) fn terms(selector: &LabelSelector) -> Vec<Term> {
     selector.iter().map(|(k, v)| term(k, v)).collect()
+}
+
+// Each word holds the same Bloom bit across 64 blocks. Three probes yield
+// candidates for the entire page. A saturated filter can only add work.
+#[derive(Clone, Debug, Default)]
+struct Spill(Option<Box<[u64; FILTER_WORDS]>>);
+
+impl Spill {
+    fn probes(pair: u64) -> [usize; 3] {
+        [0, 10, 20].map(|shift| ((pair >> shift) & 1023_u64) as usize)
+    }
+
+    fn insert(&mut self, pair: u64, blocks: u64) {
+        let words = self.0.get_or_insert_with(|| Box::new([0; FILTER_WORDS]));
+        for bit in Self::probes(pair) {
+            words[bit] |= blocks;
+        }
+    }
+
+    fn mask(&self, pair: u64) -> u64 {
+        self.0.as_ref().map_or(0, |words| {
+            let [x, y, z] = Self::probes(pair);
+            words[x] & words[y] & words[z]
+        })
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct Postings {
+    // A None entry stays in the table. A spilled field must never acquire
+    // a partial exact map, even after other fields have also spilled.
+    fields: HashMap<u64, Option<HashMap<u64, u64>>>,
+    exact_count: usize,
+    spill: Spill,
+}
+
+impl Postings {
+    fn insert(&mut self, term: Term, bit: u64) {
+        let field = if self.fields.len() < MAX_FIELDS {
+            self.fields
+                .entry(term.field)
+                .or_insert_with(|| Some(HashMap::new()))
+                .as_mut()
+        } else {
+            self.fields.get_mut(&term.field).and_then(Option::as_mut)
+        };
+        let Some(values) = field else {
+            self.spill.insert(term.pair, bit);
+            return;
+        };
+        let blocks = values.entry(term.pair).or_default();
+        if *blocks == 0 {
+            self.exact_count += 1;
+        }
+        *blocks |= bit;
+        if self.exact_count > MAX_TERMS {
+            let largest = self
+                .fields
+                .iter_mut()
+                .filter(|(_, v)| v.is_some())
+                .max_by_key(|(k, v)| (v.as_ref().map_or(0, HashMap::len), **k))
+                .expect("nonempty exact index")
+                .1;
+            let evicted = largest.take().expect("exact field");
+            self.exact_count -= evicted.len();
+            for (pair, mask) in evicted {
+                self.spill.insert(pair, mask);
+            }
+        }
+    }
+
+    fn mask(&self, selector: &[Term]) -> u64 {
+        let mut mask = u64::MAX;
+        for term in selector {
+            mask &= match self.fields.get(&term.field) {
+                Some(Some(values)) => values.get(&term.pair).copied().unwrap_or(0),
+                None if self.fields.len() < MAX_FIELDS => 0,
+                _ => self.spill.mask(term.pair),
+            };
+            if mask == 0 {
+                break;
+            }
+        }
+        mask
+    }
 }
 
 impl Page {
     fn new() -> Self {
         Self {
             blocks: Vec::new(),
-            postings: Some(HashMap::new()),
+            labels: Postings::default(),
             frames: 0,
         }
     }
@@ -66,29 +163,9 @@ impl Page {
             block.max = block.max.max(time);
         }
         self.frames += 1;
-        if let Some(postings) = &mut self.postings {
-            for (key, value) in &record.labels {
-                *postings.entry(term(key, value)).or_default() |= 1 << index;
-                if postings.len() > MAX_TERMS {
-                    self.postings = None;
-                    break;
-                }
-            }
+        for (key, value) in &record.labels {
+            self.labels.insert(term(key, value), 1 << index);
         }
-    }
-
-    fn mask(&self, selector: &[u64]) -> u64 {
-        let Some(postings) = &self.postings else {
-            return u64::MAX;
-        };
-        let mut mask = u64::MAX;
-        for term in selector {
-            let Some(bits) = postings.get(term) else {
-                return 0;
-            };
-            mask &= bits;
-        }
-        mask
     }
 }
 
@@ -111,12 +188,20 @@ impl Index {
             .observe(record, start, end);
     }
 
+    pub fn seek(&self, relative_offset: u64) -> Option<(u64, u64)> {
+        let frames = FRAMES_PER_BLOCK as u64;
+        let ordinal = usize::try_from(relative_offset / frames).ok()?;
+        let page = self.pages.get(ordinal / BLOCKS_PER_PAGE)?;
+        let block = page.blocks.get(ordinal % BLOCKS_PER_PAGE)?;
+        Some((relative_offset - relative_offset % frames, block.start))
+    }
+
     pub fn candidates<'a>(
         &'a self,
-        selector: &'a [u64],
+        selector: &'a [Term],
     ) -> impl DoubleEndedIterator<Item = &'a Block> {
         self.pages.iter().flat_map(move |page| {
-            let mask = page.mask(selector);
+            let mask = page.labels.mask(selector);
             let blocks = if mask == 0 { &[][..] } else { &page.blocks[..] };
             blocks
                 .iter()
@@ -172,16 +257,47 @@ mod tests {
     }
 
     #[test]
-    fn term_overflow_disables_negative_lookups_for_the_entire_page() {
+    fn overflow_preserves_other_fields_and_every_existing_block() {
         let mut index = Index::default();
         let mut row = sample();
-        for i in 0..=MAX_TERMS {
+        let len = FRAMES_PER_BLOCK * BLOCKS_PER_PAGE;
+        for i in 0..len {
             row.labels.insert("request".into(), i.to_string());
+            row.labels.insert("service".into(), (i % 64).to_string());
             index.observe(&row, i as u64, i as u64 + 1);
         }
-        assert!(index.pages[0].postings.is_none());
-        for key in ["0", "128", "absent"] {
-            assert_eq!(index.candidates(&[term("request", key)]).count(), 2);
+        let labels = &index.pages[0].labels;
+        assert_eq!(labels.exact_count, 64);
+        assert_eq!(labels.mask(&[term("service", "missing")]), 0);
+        for i in 0..len {
+            let mask = labels.mask(&[
+                term("request", &i.to_string()),
+                term("service", &(i % 64).to_string()),
+            ]);
+            assert_ne!(mask & (1 << (i / FRAMES_PER_BLOCK)), 0);
+        }
+        assert!(labels.mask(&[term("request", "42")]).count_ones() < 16);
+    }
+
+    #[test]
+    fn excess_names_and_collisions_only_add_candidates() {
+        let mut labels = Postings::default();
+        for i in 0..1000_u64 {
+            labels.insert(
+                Term {
+                    field: i,
+                    pair: i % 17,
+                },
+                1 << (i % 64),
+            );
+        }
+        assert_eq!(labels.fields.len(), MAX_FIELDS);
+        for i in 0..1000_u64 {
+            let mask = labels.mask(&[Term {
+                field: i,
+                pair: i % 17,
+            }]);
+            assert_ne!(mask & (1 << (i % 64)), 0);
         }
     }
 }
