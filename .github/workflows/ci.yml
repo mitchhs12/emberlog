@@ -80,6 +80,17 @@ jobs:
           assert queries["window"]["frames_scanned"] <= 4 * 256
           PY
 
+      - name: Keep service postings when request IDs are unique
+        run: |
+          python3 -B scripts/benchmark_cardinality.py --history 20000 --reads 2 --trials 1 --requests 0 > results.json
+          python3 - <<'PY'
+          import json
+          with open("results.json") as report:
+              queries = json.load(report)["unique"]["runs"][0]["queries"]
+          assert queries["missing"]["frames_scanned"] == 0
+          assert queries["request"]["frames_scanned"] < 10000
+          PY
+
       - name: Build container image
         run: docker build --tag emberlog:ci .
 
@@ -99,3 +110,8 @@ jobs:
         run: python3 -B scripts/replication_demo.py
       - name: Verify live tail, dashboard counters and graceful shutdown
         run: python3 -B scripts/dashboard_smoke.py
+      - name: Rebuild synthetic books and check concurrent histories across leader failure
+        run: |
+          python3 -B scripts/market_replay.py --html "$RUNNER_TEMP/replay.html"
+          python3 -B scripts/history_check.py --verify docs/benchmarks/append-histories.json
+          python3 -B scripts/history_check.py --runs 1

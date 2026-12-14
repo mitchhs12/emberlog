@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"
+  />
+  <title>EmberLog · Order book replay</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0e1013;
+      --panel: #171a1f;
+      --line: #30343c;
+      --text: #f3f4f7;
+      --dim: #abb4c4;
+      --fire: #ff915e;
+      --bid: #5de2b7;
+      --ask: #ff888b;
+      --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    main,
+    header {
+      max-width: 1080px;
+      margin: auto;
+      padding: 0 28px;
+    }
+    header,
+    header div,
+    .row,
+    .controls,
+    .switch,
+    .rail,
+    .meta {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      padding-block: 19px;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--line);
+    }
+    header svg {
+      width: 26px;
+      height: 29px;
+    }
+    header strong {
+      font-size: 19px;
+      letter-spacing: -0.4px;
+    }
+    header span,
+    .meta,
+    .tag,
+    .small,
+    summary {
+      color: var(--dim);
+      font-size: 13px;
+    }
+    .tag {
+      font: 12px var(--mono);
+      color: var(--fire);
+      letter-spacing: 1.3px;
+      text-transform: uppercase;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(26px, 4vw, 36px);
+      letter-spacing: -1px;
+      line-height: 1.15;
+    }
+    h2 {
+      font-size: 18px;
+      letter-spacing: -0.3px;
+    }
+    p {
+      color: var(--dim);
+    }
+    .row {
+      justify-content: space-between;
+    }
+    .hero {
+      margin: 28px 0 18px;
+    }
+    .hero p {
+      margin-top: 7px;
+    }
+    .hero label {
+      display: grid;
+      gap: 5px;
+    }
+    button,
+    select {
+      font: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      padding: 8px 14px;
+      border-radius: 7px;
+      color: var(--text);
+      border: 1px solid #393e47;
+      background: #22262d;
+      cursor: pointer;
+    }
+    select {
+      min-width: 118px;
+      font: 15px var(--mono);
+    }
+    button:hover,
+    select:hover {
+      border-color: var(--dim);
+    }
+    button:focus-visible,
+    select:focus-visible,
+    input:focus-visible,
+    summary:focus-visible {
+      outline: 2px solid var(--fire);
+      outline-offset: 4px;
+    }
+    .controls {
+      gap: 8px;
+    }
+    .primary {
+      color: #271408;
+      background: var(--fire);
+      border-color: var(--fire);
+      min-width: 73px;
+      font-weight: 650;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 19px 21px;
+    }
+    .rail {
+      margin: 18px 0 3px;
+    }
+    .rail input {
+      accent-color: var(--fire);
+      flex: 1;
+      min-width: 80px;
+      cursor: pointer;
+      margin: 0;
+    }
+    output {
+      font: 500 21px var(--mono);
+    }
+    .muted,
+    .rail span {
+      font: 13px var(--mono);
+      color: var(--dim);
+    }
+    .switch {
+      gap: 0;
+    }
+    .switch button {
+      border-radius: 0;
+    }
+    .switch button:first-of-type {
+      border-radius: 7px 0 0 7px;
+    }
+    .switch button:last-of-type {
+      border-radius: 0 7px 7px 0;
+      margin-left: -1px;
+    }
+    .switch button[aria-pressed="true"] {
+      background: #f6ede5;
+      color: #241b16;
+      border-color: #f6ede5;
+    }
+    .switch span {
+      margin-right: 12px;
+    }
+    .books {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin: 15px 0;
+    }
+    .books .panel {
+      min-width: 0;
+      padding-bottom: 15px;
+    }
+    .meta {
+      justify-content: space-between;
+      margin-top: 4px;
+    }
+    .ladder {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 18px;
+    }
+    .labels,
+    .level {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .labels {
+      color: var(--dim);
+      font-size: 12px;
+      margin-bottom: 8px;
+    }
+    .level {
+      font: 14px var(--mono);
+      padding: 8px;
+      margin-bottom: 4px;
+      position: relative;
+      border-radius: 4px;
+      isolation: isolate;
+    }
+    .level::before {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      top: 0;
+      bottom: 0;
+      width: var(--w);
+      background: var(--color);
+      opacity: 0.14;
+    }
+    .bids .level::before {
+      right: 0;
+    }
+    .asks .level::before {
+      left: 0;
+    }
+    .bids {
+      --color: var(--bid);
+    }
+    .asks {
+      --color: var(--ask);
+    }
+    .level .tick,
+    .labels strong {
+      color: var(--color);
+    }
+    .changed {
+      outline: 1px solid var(--fire);
+      background: #ff915e0c;
+    }
+    .note {
+      display: flex;
+      gap: 16px;
+      align-items: baseline;
+      padding: 3px 3px 16px;
+    }
+    .note strong {
+      white-space: nowrap;
+      font-size: 14px;
+      color: var(--fire);
+    }
+    .note p {
+      font-size: 14px;
+    }
+    details {
+      border-top: 1px solid var(--line);
+      margin: 4px 0 30px;
+      padding: 15px 0;
+    }
+    summary {
+      cursor: pointer;
+    }
+    summary span {
+      color: var(--bid);
+      margin-right: 12px;
+    }
+    details p {
+      font-size: 14px;
+      margin: 12px 0;
+    }
+    code {
+      font: 13px/1.5 var(--mono);
+      overflow-wrap: anywhere;
+    }
+    .fail {
+      color: var(--ask);
+    }
+    @media (max-width: 800px) {
+      .books {
+        grid-template-columns: 1fr;
+      }
+      .hero p {
+        max-width: 50ch;
+      }
+      .note {
+        flex-direction: column;
+        gap: 3px;
+      }
+    }
+    @media (max-width: 540px) {
+      header,
+      main {
+        padding-inline: 14px;
+      }
+      .panel {
+        padding: 15px 12px;
+      }
+      .ladder {
+        gap: 10px;
+      }
+      .level {
+        font-size: 13px;
+      }
+      .controls,
+      .switch {
+        width: 100%;
+      }
+      .switch span {
+        margin-right: auto;
+      }
+      .controls button,
+      .switch button {
+        padding: 10px 8px;
+      }
+      .hero {
+        margin-top: 22px;
+      }
+      .books .row {
+        gap: 4px;
+      }
+      .tag {
+        font-size: 11px;
+      }
+      .rail {
+        gap: 6px;
+      }
+      header span {
+        display: none;
+      }
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .level::before {
+        transition: width 0.16s ease;
+      }
+    }
+  </style>
+  <header>
+    <div>
+      <!--MARK-->
+      <strong>EmberLog</strong>
+      <span>/</span>
+      <span>Recorded replay</span>
+    </div>
+    <div class="tag">Synthetic L2</div>
+  </header>
+  <main>
+    <div class="row hero">
+      <div>
+        <h1>Order book replay</h1>
+        <p>Compare the feed at receipt with the complete exchange history.</p>
+      </div>
+      <label class="small">
+        Instrument
+        <select id="symbol"></select>
+      </label>
+    </div>
+    <section class="panel" aria-label="Timeline">
+      <div class="row">
+        <div class="controls">
+          <button id="play" class="primary">Play</button>
+          <button id="jump">Delayed update</button>
+          <button id="end">End</button>
+        </div>
+        <div class="switch" role="group" aria-label="Time allowed for updates to arrive">
+          <span class="small">Wait for feed</span>
+          <button id="fast" aria-pressed="true">0.1 ms</button>
+          <button id="slow" aria-pressed="false">2.1 ms</button>
+        </div>
+      </div>
+      <div class="rail">
+        <span>0</span>
+        <input
+          id="time"
+          type="range"
+          min="0"
+          max="63"
+          value="39"
+          aria-label="Exchange time in milliseconds"
+        />
+        <span>63 ms</span>
+      </div>
+      <div class="row">
+        <label for="time" class="small">Exchange time since start</label>
+        <output id="clock" for="time"></output>
+      </div>
+    </section>
+    <div class="books">
+      <section class="panel" id="received">
+        <h2>Known at receipt</h2>
+        <div class="meta"></div>
+        <div class="ladder"></div>
+      </section>
+      <section class="panel" id="exchange">
+        <h2>All exchange updates</h2>
+        <div class="meta"></div>
+        <div class="ladder"></div>
+      </section>
+    </div>
+    <div class="note">
+      <strong id="difference"></strong>
+      <p id="message" aria-live="polite"></p>
+    </div>
+    <details>
+      <summary>
+        <span id="status">Checking book hashes…</span>
+        Recovery evidence
+      </summary>
+      <p id="recovery"></p>
+      <div class="small">Final SHA-256 across all eight books</div>
+      <code id="hash"></code>
+      <p>
+        Times are synthetic. Each quantity is an absolute number of lots at a price in ticks. Zero removes the
+        level. The receipt view includes updates through the exchange cutoff that arrived within the selected
+        wait.
+      </p>
+    </details>
+  </main>
+  <script>
+    "use strict";
+    const trace = "__EMBERLOG_TRACE__";
+    const el = (id) => document.getElementById(id);
+    const symbols = el("symbol"),
+      timeline = el("time");
+    let wait = trace.receipt - trace.exchange,
+      timer;
+    for (const name of trace.symbols) symbols.add(new Option(name, name));
+    const at = (side, price, books, instrument) => books[instrument]?.[side]?.[price] || 0;
+    function snapshot(time, deadline) {
+      const books = {},
+        seq = {};
+      let count = 0;
+      for (const [stamp, arrival, symbol, n, side, price, size] of trace.events) {
+        if (stamp > time || arrival > deadline) continue;
+        const book = (books[symbol] ??= { bid: {}, ask: {} });
+        if (size) book[side][price] = size;
+        else delete book[side][price];
+        seq[symbol] = n;
+        count++;
+      }
+      return { books, seq, count };
+    }
+    function draw(id, view, other) {
+      const box = el(id),
+        name = symbols.value;
+      box.querySelector(".meta").innerHTML =
+        "<span>" +
+        name +
+        " · sequence " +
+        (view.seq[name] || 0) +
+        "</span><span>" +
+        view.count.toLocaleString("en-US") +
+        " total events</span>";
+      const ladder = box.querySelector(".ladder");
+      if (!ladder.children.length) {
+        for (const side of ["bid", "ask"]) {
+          const column = document.createElement("div");
+          column.className = side + "s";
+          const bid = side === "bid";
+          column.innerHTML =
+            '<div class="labels">' +
+            (bid
+              ? "<span>Lots</span><strong>Bid ticks</strong>"
+              : "<strong>Ask ticks</strong><span>Lots</span>") +
+            "</div>";
+          for (let i = 0; i < 5; i++)
+            column.insertAdjacentHTML("beforeend", '<div class="level"><span></span><span></span></div>');
+          ladder.append(column);
+        }
+      }
+      const mid = 10000 + symbols.selectedIndex * 200;
+      for (const side of ["bid", "ask"]) {
+        const bid = side === "bid";
+        ladder.querySelectorAll("." + side + "s .level").forEach((level, i) => {
+          const price = mid + (bid ? -1 : 1) * (i + 1);
+          const size = at(side, price, view.books, name);
+          level.style.setProperty("--w", size + "%");
+          level.classList.toggle("changed", size !== at(side, price, other.books, name));
+          const tick = level.children[bid ? 1 : 0],
+            quantity = level.children[bid ? 0 : 1];
+          tick.className = "tick";
+          tick.textContent = String(price);
+          quantity.textContent = size || "–";
+        });
+      }
+    }
+    function render() {
+      const t = Number(timeline.value) * 1000000,
+        symbol = symbols.value;
+      const a = snapshot(t, t + wait),
+        b = snapshot(t, Infinity);
+      el("clock").textContent = timeline.value + " ms";
+      el("fast").setAttribute("aria-pressed", wait === 100000);
+      el("slow").setAttribute("aria-pressed", wait === 2100000);
+      draw("received", a, b);
+      draw("exchange", b, a);
+      const delayed = trace.events.filter((e) => e[0] <= t && e[1] > t + wait && e[2] === symbol);
+      el("difference").textContent = delayed.length ? delayed.length + " pending" : "Books agree";
+      if (delayed.length) {
+        const [, arrival, , seq, side, price, lots] = delayed[0];
+        el("message").textContent =
+          "Update " +
+          seq +
+          " sets the " +
+          side +
+          " at " +
+          price +
+          " to " +
+          lots +
+          " lots. It arrives at " +
+          (arrival / 1e6).toFixed(4) +
+          " ms, after the " +
+          ((t + wait) / 1e6).toFixed(1) +
+          " ms receipt cutoff.";
+      } else {
+        el("message").textContent =
+          "All " +
+          b.seq[symbol] +
+          " exchange updates for " +
+          symbol +
+          " have arrived by " +
+          ((t + wait) / 1e6).toFixed(1) +
+          " ms.";
+      }
+    }
+    function pause() {
+      clearInterval(timer);
+      timer = null;
+      el("play").textContent = "Play";
+    }
+    el("play").onclick = () => {
+      if (timer) return pause();
+      if (timeline.value === timeline.max) timeline.value = 0;
+      el("play").textContent = "Pause";
+      render();
+      timer = setInterval(() => {
+        timeline.stepUp();
+        render();
+        if (timeline.value === timeline.max) pause();
+      }, 360);
+    };
+    timeline.oninput = () => {
+      pause();
+      render();
+    };
+    symbols.onchange = render;
+    el("fast").onclick = () => {
+      wait = 100000;
+      render();
+    };
+    el("slow").onclick = () => {
+      wait = 2100000;
+      render();
+    };
+    el("jump").onclick = () => {
+      pause();
+      timeline.value = trace.exchange / 1e6;
+      symbols.selectedIndex = 0;
+      wait = 100000;
+      render();
+    };
+    el("end").onclick = () => {
+      pause();
+      timeline.value = timeline.max;
+      wait = 2100000;
+      render();
+    };
+    el("hash").textContent = trace.reference;
+    el("recovery").textContent =
+      "Leader " +
+      trace.leader +
+      " stopped after the consumer saved offsets [" +
+      trace.checkpoint.join(", ") +
+      "]. The consumer resumed on leader " +
+      trace.successor +
+      ". Restarting all three nodes reproduced offsets [" +
+      trace.ends.join(", ") +
+      "] and the same book hash.";
+    function stable(value) {
+      if (typeof value !== "object") return JSON.stringify(value);
+      return (
+        "{" +
+        Object.keys(value)
+          .sort()
+          .map((k) => JSON.stringify(k) + ":" + stable(value[k]))
+          .join(",") +
+        "}"
+      );
+    }
+    async function verify() {
+      if (!window.crypto?.subtle) {
+        el("status").textContent = "Hash verification unavailable";
+        return;
+      }
+      for (const [time, deadline, expected] of [
+        [trace.exchange, trace.receipt, trace.known],
+        [trace.exchange, Infinity, trace.historical],
+        [Infinity, Infinity, trace.reference],
+      ]) {
+        const bytes = new TextEncoder().encode(stable(snapshot(time, deadline).books));
+        const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+        if (
+          Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("") !== expected ||
+          trace.reference !== trace.cold
+        )
+          throw Error("Book hash mismatch");
+      }
+      el("status").textContent = "3 book hashes verified";
+    }
+    render();
+    verify().catch(() => {
+      el("status").className = "fail";
+      el("status").textContent = "Verification failed";
+    });
+  </script>
+</html>
